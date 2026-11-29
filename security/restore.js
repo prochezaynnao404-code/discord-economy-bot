@@ -59,28 +59,34 @@ function deletedRoleData(guild, entry, backup) {
     };
 }
 
-async function restoreIncident(guild, entries) {
-    const results = [];
-    const roleMap = new Map(); // ancien id -> nouvel id
-    const channelMap = new Map();
-    const victims = new Map(); // userId -> "banni" | "expulsé"
-    const backup = loadBackup(guild.id);
-
-    const attempt = async (category, label, fn) => {
-        try {
-            const detail = await fn();
-            results.push({ category, label, ok: true, detail: detail || null });
-        } catch (error) {
-            results.push({ category, label, ok: false, detail: error.message });
+// État partagé par les étapes d'une restauration
+function createContext(guild, entries) {
+    const ctx = {
+        guild,
+        backup: loadBackup(guild.id),
+        results: [],
+        roleMap: new Map(), // ancien id -> nouvel id
+        channelMap: new Map(),
+        victims: new Map(), // userId -> "banni" | "expulsé"
+        of: (...actions) => entries.filter((e) => actions.includes(e.action)),
+        roleId: (id) => ctx.roleMap.get(id) ?? id,
+        channelId: (id) => ctx.channelMap.get(id) ?? id,
+        nameOf: (e) => e.targetName || after(e.changes, "name") || before(e.changes, "name") || e.targetId,
+        // Exécute une action et note le résultat : une erreur n'arrête jamais la restauration
+        attempt: async (category, label, fn) => {
+            try {
+                const detail = await fn();
+                ctx.results.push({ category, label, ok: true, detail: detail || null });
+            } catch (error) {
+                ctx.results.push({ category, label, ok: false, detail: error.message });
+            }
         }
     };
+    return ctx;
+}
 
-    const of = (...actions) => entries.filter((e) => actions.includes(e.action));
-    const roleId = (id) => roleMap.get(id) ?? id;
-    const channelId = (id) => channelMap.get(id) ?? id;
-    const nameOf = (e) => e.targetName || after(e.changes, "name") || before(e.changes, "name") || e.targetId;
-
-    // ---------- 1. Supprimer ce que l'attaquant a créé ----------
+// ---------- 1. Supprimer ce que l'attaquant a créé ----------
+async function deleteCreated({ guild, of, attempt, nameOf }) {
     // Les salons d'abord, les catégories ensuite
     const created = of(AuditLogEvent.ChannelCreate).sort(
         (a, b) =>
@@ -119,8 +125,10 @@ async function restoreIncident(guild, entries) {
             await bot.ban({ reason: REASON });
         });
     }
+}
 
-    // ---------- 2. Débannir ----------
+// ---------- 2. Débannir ----------
+async function unbanVictims({ guild, of, attempt, victims }) {
     for (const e of of(AuditLogEvent.MemberBanAdd)) {
         await attempt("unbans", e.targetName || e.targetId, async () => {
             await guild.members.unban(e.targetId, REASON);
@@ -128,8 +136,10 @@ async function restoreIncident(guild, entries) {
         });
     }
     for (const e of of(AuditLogEvent.MemberKick)) victims.set(e.targetId, "expulsé");
+}
 
-    // ---------- 3. Recréer les rôles supprimés ----------
+// ---------- 3. Recréer les rôles supprimés ----------
+async function recreateRoles({ guild, of, attempt, backup, roleMap }) {
     const deletedRoles = of(AuditLogEvent.RoleDelete)
         .map((e) => ({ e, data: deletedRoleData(guild, e, backup) }))
         .sort((a, b) => (b.data?.position ?? 0) - (a.data?.position ?? 0));
@@ -171,8 +181,10 @@ async function restoreIncident(guild, entries) {
             .map(({ data }) => ({ role: roleMap.get(data.id), position: Math.max(1, data.position) }));
         await guild.roles.setPositions(positions).catch(() => {});
     }
+}
 
-    // ---------- 4. Recréer les salons supprimés ----------
+// ---------- 4. Recréer les salons supprimés ----------
+async function recreateChannels({ guild, of, attempt, backup, channelMap, roleId, channelId }) {
     const deletedChannels = of(AuditLogEvent.ChannelDelete)
         .map((e) => ({ e, data: deletedChannelData(guild, e, backup) }))
         .sort(
@@ -213,110 +225,115 @@ async function restoreIncident(guild, entries) {
             channelMap.set(data.id, channel.id);
         });
     }
+}
 
-    // ---------- 5. Annuler les modifications (de la plus récente à la plus ancienne) ----------
-    const updates = of(
-        AuditLogEvent.RoleUpdate,
-        AuditLogEvent.ChannelUpdate,
-        AuditLogEvent.ChannelOverwriteCreate,
-        AuditLogEvent.ChannelOverwriteUpdate,
-        AuditLogEvent.ChannelOverwriteDelete,
-        AuditLogEvent.MemberRoleUpdate,
-        AuditLogEvent.MemberUpdate
-    ).sort((a, b) => b.at - a.at);
+// ---------- 5. Annuler les modifications ----------
+// Une fonction par type d'action ; chacune reçoit le contexte et l'entrée du journal d'audit
 
+function revertRoleUpdate({ guild, roleId }, e) {
+    const c = e.changes;
+    return async () => {
+        const role = guild.roles.cache.get(roleId(e.targetId));
+        if (!role) throw new Error("rôle introuvable");
+        const edit = {};
+        if (has(c, "name")) edit.name = before(c, "name");
+        if (has(c, "color")) edit.color = before(c, "color");
+        if (has(c, "hoist")) edit.hoist = before(c, "hoist");
+        if (has(c, "mentionable")) edit.mentionable = before(c, "mentionable");
+        if (has(c, "permissions")) edit.permissions = BigInt(before(c, "permissions") ?? 0);
+        await role.edit({ ...edit, reason: REASON });
+    };
+}
+
+function revertChannelUpdate({ guild, channelId }, e) {
+    const c = e.changes;
+    return async () => {
+        const channel = guild.channels.cache.get(channelId(e.targetId));
+        if (!channel) throw new Error("salon introuvable");
+        const keys = {
+            name: "name",
+            topic: "topic",
+            nsfw: "nsfw",
+            rate_limit_per_user: "rateLimitPerUser",
+            bitrate: "bitrate",
+            user_limit: "userLimit",
+            rtc_region: "rtcRegion"
+        };
+        const edit = {};
+        for (const [raw, prop] of Object.entries(keys)) if (has(c, raw)) edit[prop] = before(c, raw) ?? null;
+        await channel.edit({ ...edit, reason: REASON });
+    };
+}
+
+function revertOverwrite({ guild, roleId, channelId }, e) {
+    const c = e.changes;
+    return async () => {
+        const channel = guild.channels.cache.get(channelId(e.targetId));
+        if (!channel) throw new Error("salon introuvable");
+        const targetId = e.extra?.type === 0 || e.extra?.type === "0" ? roleId(e.extra.id) : e.extra?.id;
+        if (!targetId) throw new Error("cible de la permission inconnue");
+        const route = Routes.channelPermission(channel.id, targetId);
+
+        if (e.action === AuditLogEvent.ChannelOverwriteCreate) {
+            await guild.client.rest.delete(route, { reason: REASON });
+            return;
+        }
+        const current = channel.permissionOverwrites.cache.get(targetId);
+        const body = {
+            type: Number(before(c, "type") ?? e.extra?.type ?? current?.type ?? 0),
+            allow: String(before(c, "allow") ?? current?.allow.bitfield ?? 0),
+            deny: String(before(c, "deny") ?? current?.deny.bitfield ?? 0)
+        };
+        await guild.client.rest.put(route, { body, reason: REASON });
+    };
+}
+
+function revertMemberRoles({ guild, roleId }, e) {
+    const c = e.changes;
+    return async () => {
+        const member = await guild.members.fetch(e.targetId).catch(() => null);
+        if (!member) return "membre parti";
+        const added = (after(c, "$add") || []).map((r) => roleId(r.id)).filter((id) => guild.roles.cache.has(id));
+        const removed = (after(c, "$remove") || []).map((r) => roleId(r.id)).filter((id) => guild.roles.cache.has(id));
+        if (added.length) await member.roles.remove(added, REASON);
+        if (removed.length) await member.roles.add(removed, REASON);
+    };
+}
+
+function revertMember({ guild }, e) {
+    const c = e.changes;
+    return async () => {
+        const member = await guild.members.fetch(e.targetId).catch(() => null);
+        if (!member) return "membre parti";
+        if (has(c, "nick")) await member.setNickname(before(c, "nick") ?? null, REASON);
+        if (has(c, "communication_disabled_until") && !before(c, "communication_disabled_until")) {
+            await member.timeout(null, REASON);
+        }
+    };
+}
+
+// action -> [libellé, fonction d'annulation]
+const REVERTERS = new Map([
+    [AuditLogEvent.RoleUpdate, [(ctx, e) => `Rôle @${ctx.nameOf(e)}`, revertRoleUpdate]],
+    [AuditLogEvent.ChannelUpdate, [(ctx, e) => `Salon #${ctx.nameOf(e)}`, revertChannelUpdate]],
+    [AuditLogEvent.ChannelOverwriteCreate, [(ctx, e) => `Permissions de #${ctx.nameOf(e)}`, revertOverwrite]],
+    [AuditLogEvent.ChannelOverwriteUpdate, [(ctx, e) => `Permissions de #${ctx.nameOf(e)}`, revertOverwrite]],
+    [AuditLogEvent.ChannelOverwriteDelete, [(ctx, e) => `Permissions de #${ctx.nameOf(e)}`, revertOverwrite]],
+    [AuditLogEvent.MemberRoleUpdate, [(ctx, e) => `Rôles de ${e.targetName || e.targetId}`, revertMemberRoles]],
+    [AuditLogEvent.MemberUpdate, [(ctx, e) => `Membre ${e.targetName || e.targetId}`, revertMember]]
+]);
+
+// De la plus récente à la plus ancienne
+async function revertUpdates(ctx) {
+    const updates = ctx.of(...REVERTERS.keys()).sort((a, b) => b.at - a.at);
     for (const e of updates) {
-        const c = e.changes;
-
-        if (e.action === AuditLogEvent.RoleUpdate) {
-            await attempt("updates", `Rôle @${nameOf(e)}`, async () => {
-                const role = guild.roles.cache.get(roleId(e.targetId));
-                if (!role) throw new Error("rôle introuvable");
-                const edit = {};
-                if (has(c, "name")) edit.name = before(c, "name");
-                if (has(c, "color")) edit.color = before(c, "color");
-                if (has(c, "hoist")) edit.hoist = before(c, "hoist");
-                if (has(c, "mentionable")) edit.mentionable = before(c, "mentionable");
-                if (has(c, "permissions")) edit.permissions = BigInt(before(c, "permissions") ?? 0);
-                await role.edit({ ...edit, reason: REASON });
-            });
-        }
-
-        if (e.action === AuditLogEvent.ChannelUpdate) {
-            await attempt("updates", `Salon #${nameOf(e)}`, async () => {
-                const channel = guild.channels.cache.get(channelId(e.targetId));
-                if (!channel) throw new Error("salon introuvable");
-                const keys = {
-                    name: "name",
-                    topic: "topic",
-                    nsfw: "nsfw",
-                    rate_limit_per_user: "rateLimitPerUser",
-                    bitrate: "bitrate",
-                    user_limit: "userLimit",
-                    rtc_region: "rtcRegion"
-                };
-                const edit = {};
-                for (const [raw, prop] of Object.entries(keys)) if (has(c, raw)) edit[prop] = before(c, raw) ?? null;
-                await channel.edit({ ...edit, reason: REASON });
-            });
-        }
-
-        if (
-            [
-                AuditLogEvent.ChannelOverwriteCreate,
-                AuditLogEvent.ChannelOverwriteUpdate,
-                AuditLogEvent.ChannelOverwriteDelete
-            ].includes(e.action)
-        ) {
-            await attempt("updates", `Permissions de #${nameOf(e)}`, async () => {
-                const channel = guild.channels.cache.get(channelId(e.targetId));
-                if (!channel) throw new Error("salon introuvable");
-                const targetId = e.extra?.type === 0 || e.extra?.type === "0" ? roleId(e.extra.id) : e.extra?.id;
-                if (!targetId) throw new Error("cible de la permission inconnue");
-                const route = Routes.channelPermission(channel.id, targetId);
-
-                if (e.action === AuditLogEvent.ChannelOverwriteCreate) {
-                    await guild.client.rest.delete(route, { reason: REASON });
-                    return;
-                }
-                const current = channel.permissionOverwrites.cache.get(targetId);
-                const body = {
-                    type: Number(before(c, "type") ?? e.extra?.type ?? current?.type ?? 0),
-                    allow: String(before(c, "allow") ?? current?.allow.bitfield ?? 0),
-                    deny: String(before(c, "deny") ?? current?.deny.bitfield ?? 0)
-                };
-                await guild.client.rest.put(route, { body, reason: REASON });
-            });
-        }
-
-        if (e.action === AuditLogEvent.MemberRoleUpdate) {
-            await attempt("updates", `Rôles de ${e.targetName || e.targetId}`, async () => {
-                const member = await guild.members.fetch(e.targetId).catch(() => null);
-                if (!member) return "membre parti";
-                const added = (after(c, "$add") || [])
-                    .map((r) => roleId(r.id))
-                    .filter((id) => guild.roles.cache.has(id));
-                const removed = (after(c, "$remove") || [])
-                    .map((r) => roleId(r.id))
-                    .filter((id) => guild.roles.cache.has(id));
-                if (added.length) await member.roles.remove(added, REASON);
-                if (removed.length) await member.roles.add(removed, REASON);
-            });
-        }
-
-        if (e.action === AuditLogEvent.MemberUpdate) {
-            await attempt("updates", `Membre ${e.targetName || e.targetId}`, async () => {
-                const member = await guild.members.fetch(e.targetId).catch(() => null);
-                if (!member) return "membre parti";
-                if (has(c, "nick")) await member.setNickname(before(c, "nick") ?? null, REASON);
-                if (has(c, "communication_disabled_until") && !before(c, "communication_disabled_until")) {
-                    await member.timeout(null, REASON);
-                }
-            });
-        }
+        const [label, revert] = REVERTERS.get(e.action);
+        await ctx.attempt("updates", label(ctx, e), revert(ctx, e));
     }
+}
 
-    // ---------- 6. Paramètres du serveur ----------
+// ---------- 6. Paramètres du serveur ----------
+async function restoreGuildSettings({ guild, of, attempt, results, channelId }) {
     for (const e of of(AuditLogEvent.GuildUpdate)) {
         const c = e.changes;
         const keys = {
@@ -349,8 +366,10 @@ async function restoreIncident(guild, entries) {
                 });
         }
     }
+}
 
-    // ---------- 7. Emojis supprimés ----------
+// ---------- 7. Emojis supprimés ----------
+async function recreateEmojis({ guild, of, attempt }) {
     for (const e of of(AuditLogEvent.EmojiDelete)) {
         const data = getDeleted(guild.id, e.targetId);
         await attempt("emojis", `:${data?.name ?? before(e.changes, "name") ?? e.targetId}:`, async () => {
@@ -358,8 +377,10 @@ async function restoreIncident(guild, entries) {
             await guild.emojis.create({ attachment: data.url, name: data.name, reason: REASON });
         });
     }
+}
 
-    // ---------- 8. Ce qui ne peut pas être annulé ----------
+// ---------- 8. Ce qui ne peut pas être annulé ----------
+function listIrreversible({ of, results }) {
     for (const e of of(AuditLogEvent.MemberPrune)) {
         results.push({
             category: "irreversible",
@@ -368,39 +389,58 @@ async function restoreIncident(guild, entries) {
             detail: "les membres purgés doivent revenir par invitation"
         });
     }
+}
 
-    // ---------- 9. Renvoyer une invitation aux victimes ----------
-    if (victims.size > 0) {
-        await attempt("invites", `${victims.size} membre(s) expulsé(s)/banni(s)`, async () => {
-            const channel = guild.channels.cache.find(
-                (ch) =>
-                    ch.type === ChannelType.GuildText &&
-                    ch.permissionsFor(guild.members.me)?.has(["CreateInstantInvite", "ViewChannel"])
-            );
-            if (!channel) throw new Error("aucun salon pour créer une invitation");
-            const invite = await channel.createInvite({
-                maxAge: 7 * 24 * 3600,
-                maxUses: victims.size * 2,
-                unique: true,
-                reason: REASON
-            });
-            let sent = 0;
-            for (const [userId, what] of victims) {
-                const user = await guild.client.users.fetch(userId).catch(() => null);
-                const ok = await user
-                    ?.send(
-                        `🛡️ Tu as été ${what} de **${guild.name}** lors d'une attaque, qui a été neutralisée.\n` +
-                            `Tu peux revenir avec cette invitation : ${invite.url}`
-                    )
-                    .then(() => true)
-                    .catch(() => false);
-                if (ok) sent++;
-            }
-            return `${invite.url} — envoyée en MP à ${sent}/${victims.size}`;
+// ---------- 9. Renvoyer une invitation aux victimes ----------
+async function inviteVictims({ guild, attempt, victims }) {
+    if (victims.size === 0) return;
+    await attempt("invites", `${victims.size} membre(s) expulsé(s)/banni(s)`, async () => {
+        const channel = guild.channels.cache.find(
+            (ch) =>
+                ch.type === ChannelType.GuildText &&
+                ch.permissionsFor(guild.members.me)?.has(["CreateInstantInvite", "ViewChannel"])
+        );
+        if (!channel) throw new Error("aucun salon pour créer une invitation");
+        const invite = await channel.createInvite({
+            maxAge: 7 * 24 * 3600,
+            maxUses: victims.size * 2,
+            unique: true,
+            reason: REASON
         });
-    }
+        let sent = 0;
+        for (const [userId, what] of victims) {
+            const user = await guild.client.users.fetch(userId).catch(() => null);
+            const ok = await user
+                ?.send(
+                    `🛡️ Tu as été ${what} de **${guild.name}** lors d'une attaque, qui a été neutralisée.\n` +
+                        `Tu peux revenir avec cette invitation : ${invite.url}`
+                )
+                .then(() => true)
+                .catch(() => false);
+            if (ok) sent++;
+        }
+        return `${invite.url} — envoyée en MP à ${sent}/${victims.size}`;
+    });
+}
 
-    return { results, roleMap, channelMap };
+// L'ordre compte : les rôles recréés (3) servent aux permissions des salons (4) et aux modifications (5),
+// les salons recréés (4) aux modifications (5) et aux paramètres du serveur (6).
+const STEPS = [
+    deleteCreated,
+    unbanVictims,
+    recreateRoles,
+    recreateChannels,
+    revertUpdates,
+    restoreGuildSettings,
+    recreateEmojis,
+    listIrreversible,
+    inviteVictims
+];
+
+async function restoreIncident(guild, entries) {
+    const ctx = createContext(guild, entries);
+    for (const step of STEPS) await step(ctx);
+    return { results: ctx.results, roleMap: ctx.roleMap, channelMap: ctx.channelMap };
 }
 
 module.exports = { restoreIncident };
