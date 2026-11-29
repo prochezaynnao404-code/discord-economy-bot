@@ -17,10 +17,12 @@ function attachment(canvas, name) {
 ==================================================
 ÉCHIQUIER
 chess : instance chess.js, flip : vue côté noirs
+selected : case de la pièce choisie, targets : [{ square, capture }] ses coups possibles
 ==================================================
 */
 
-function renderChess(chess, { flip = false, lastMove = null } = {}) {
+function renderChess(chess, { flip = false, lastMove = null, selected = null, targets = [] } = {}) {
+    const targetOf = new Map(targets.map((t) => [t.square, t]));
     const cell = 72;
     const margin = 28;
     const size = cell * 8 + margin * 2;
@@ -47,6 +49,7 @@ function renderChess(chess, { flip = false, lastMove = null } = {}) {
             if (lastMove && (lastMove.from === square || lastMove.to === square)) {
                 color = (br + bc) % 2 === 0 ? "#f6f669" : "#baca2b";
             }
+            if (square === selected) color = (br + bc) % 2 === 0 ? "#9cc3ec" : "#5d8fc4";
             if (square === checkSquare) color = "#e05c5c";
             ctx.fillStyle = color;
             ctx.fillRect(x, y, cell, cell);
@@ -61,6 +64,22 @@ function renderChess(chess, { flip = false, lastMove = null } = {}) {
                 ctx.fillStyle = piece.color === "w" ? "#fff" : "#111";
                 ctx.strokeText(GLYPHS[piece.type], x + cell / 2, y + cell / 2 + 3);
                 ctx.fillText(GLYPHS[piece.type], x + cell / 2, y + cell / 2 + 3);
+            }
+
+            // Coups possibles de la pièce choisie : point sur case vide, anneau autour d'une prise
+            const target = targetOf.get(square);
+            if (target) {
+                ctx.beginPath();
+                if (target.capture) {
+                    ctx.lineWidth = 6;
+                    ctx.strokeStyle = "rgba(20, 60, 140, 0.55)";
+                    ctx.arc(x + cell / 2, y + cell / 2, cell / 2 - 5, 0, Math.PI * 2);
+                    ctx.stroke();
+                } else {
+                    ctx.fillStyle = "rgba(20, 60, 140, 0.45)";
+                    ctx.arc(x + cell / 2, y + cell / 2, cell * 0.15, 0, Math.PI * 2);
+                    ctx.fill();
+                }
             }
         }
     }

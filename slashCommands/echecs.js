@@ -1,32 +1,39 @@
-const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+const { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder } = require("discord.js");
 const { EmbedBuilder } = require("../utils/theme");
 const { Chess } = require("chess.js");
 
-const { setupMatch, askText, runTurnGame, commonButtons, recordResult, resultText } = require("../utils/games/session");
+const { setupMatch, runTurnGame, commonButtons, recordResult, resultText } = require("../utils/games/session");
 const { renderChess } = require("../utils/games/render");
 const { bestMove } = require("../utils/games/chessAi");
+const { pieceOptions, targetOptions, targetSquares, playOption, pieceLabel } = require("../utils/games/chessMenu");
 
 const DEPTH = { facile: 1, normal: 2, difficile: 3 };
-const FRENCH = { C: "N", F: "B", T: "R", D: "Q" }; // cavalier, fou, tour, dame
 
-// Essaie plusieurs façons d'écrire un coup : e2e4, e7e8q, Nf3, Cf3 (français), O-O, 0-0
-function tryMove(chess, input) {
-    const text = input.trim().replace(/\s+/g, "").replace(/0/g, "O");
-    const coord = text.toLowerCase().match(/^([a-h][1-8])-?([a-h][1-8])=?([qrbn])?$/);
-    const attempts = [];
-    if (coord) attempts.push({ from: coord[1], to: coord[2], promotion: coord[3] || "q" });
-    attempts.push(text);
-    if (FRENCH[text[0]]) attempts.push(FRENCH[text[0]] + text.slice(1));
-    if (text[0] === "R") attempts.push("K" + text.slice(1)); // R = roi en français
-
-    for (const attempt of attempts) {
-        try {
-            return chess.move(attempt);
-        } catch {
-            // essai suivant
-        }
+// Menus du joueur : 1. la pièce, 2. sa case d'arrivée (jusqu'à 2 menus, une dame peut avoir 27 coups)
+function moveMenus(s) {
+    const rows = [
+        new ActionRowBuilder().addComponents(
+            new StringSelectMenuBuilder()
+                .setCustomId("t_from")
+                .setPlaceholder("1. Choisis une pièce")
+                .addOptions(pieceOptions(s.chess, s.selected))
+        )
+    ];
+    if (s.selected) {
+        const menus = targetOptions(s.chess, s.selected);
+        menus.forEach((options, i) => {
+            const part = menus.length > 1 ? ` (${i + 1}/${menus.length})` : "";
+            rows.push(
+                new ActionRowBuilder().addComponents(
+                    new StringSelectMenuBuilder()
+                        .setCustomId(`t_to_${i}`)
+                        .setPlaceholder(`2. Où va ${pieceLabel(s.chess, s.selected)} ?${part}`)
+                        .addOptions(options)
+                )
+            );
+        });
     }
-    return null;
+    return rows;
 }
 
 function checkEnd(state) {
@@ -79,7 +86,15 @@ module.exports = {
             whiteIndex = humanWhite ? 0 : 1;
         }
 
-        const state = { chess: new Chess(), whiteIndex, turn: whiteIndex, lastMove: null, result: null, notice: null };
+        const state = {
+            chess: new Chess(),
+            whiteIndex,
+            turn: whiteIndex,
+            lastMove: null,
+            selected: null, // case de la pièce choisie dans le premier menu
+            result: null,
+            notice: null
+        };
         // Vue de l'échiquier : celle du joueur humain contre le bot, sinon celle des blancs
         const flip = vsBot && whiteIndex === 1;
 
@@ -104,20 +119,20 @@ module.exports = {
                 description += `\n\n👉 Au tour de ${players[s.turn].mention} (${s.chess.turn() === "w" ? "blancs" : "noirs"})`;
                 if (s.chess.inCheck()) description += " — **échec !**";
                 if (s.notice) description += `\n${s.notice}`;
-                description += "\n\n_Écris ton coup en `e2e4` ou en notation algébrique (`Nf3`, `Cf3`, `O-O`)._";
+                description += s.selected
+                    ? `\n\nPièce choisie : **${pieceLabel(s.chess, s.selected)}**. Choisis sa case d'arrivée.`
+                    : "\n\n_Choisis une pièce dans le menu, puis sa case d'arrivée._";
             }
 
+            // Pendant que le bot réfléchit, pas de menu (il proposerait ses pièces)
+            const botTurn = vsBot && players[s.turn].isBot;
             const components = s.result
                 ? []
                 : [
-                      new ActionRowBuilder().addComponents(
-                          new ButtonBuilder()
-                              .setCustomId("t_move")
-                              .setLabel("Jouer un coup")
-                              .setStyle(ButtonStyle.Primary),
-                          ...commonButtons(s, { vsBot, allowDraw: true })
-                      )
+                      ...(botTurn ? [] : moveMenus(s)),
+                      new ActionRowBuilder().addComponents(...commonButtons(s, { vsBot, allowDraw: true }))
                   ];
+            const targets = s.selected && !s.result ? targetSquares(s.chess, s.selected) : [];
 
             return {
                 embeds: [
@@ -127,7 +142,7 @@ module.exports = {
                         .setDescription(description)
                         .setImage("attachment://echiquier.png")
                 ],
-                files: [renderChess(s.chess, { flip, lastMove: s.lastMove })],
+                files: [renderChess(s.chess, { flip, lastMove: s.lastMove, selected: s.selected, targets })],
                 components
             };
         };
@@ -142,22 +157,24 @@ module.exports = {
             idle: 10 * 60 * 1000,
             render,
             async handle(click) {
-                if (click.customId !== "t_move") return { handled: true };
-                const answer = await askText(click, {
-                    title: "Ton coup",
-                    label: "Coup (ex : e2e4, Nf3, O-O)",
-                    placeholder: "e2e4"
-                });
-                if (!answer) return { handled: true };
-                if (state.result || state.turn !== players.findIndex((p) => p.id === click.user.id)) {
-                    return { error: "Ce n'est plus ton tour.", ack: answer.submit };
+                // 1. Pièce choisie : on affiche ses cases d'arrivée (sur l'échiquier et dans le 2e menu)
+                if (click.customId === "t_from") {
+                    const square = click.values[0];
+                    state.selected = state.chess.moves({ square, verbose: true }).length ? square : null;
+                    await click.update({ attachments: [], ...render(state) });
+                    return { handled: true };
                 }
-                const move = tryMove(state.chess, answer.value);
-                if (!move) return { error: `Coup illégal ou mal écrit : \`${answer.value}\``, ack: answer.submit };
-                state.lastMove = move;
-                state.notice = null;
-                checkEnd(state);
-                return { played: true, ack: answer.submit };
+                // 2. Case d'arrivée choisie : on joue le coup
+                if (click.customId.startsWith("t_to_")) {
+                    const move = playOption(state.chess, click.values[0]);
+                    state.selected = null;
+                    if (!move) return { error: "Ce coup n'est plus possible, choisis à nouveau.", ack: click };
+                    state.lastMove = move;
+                    state.notice = null;
+                    checkEnd(state);
+                    return { played: true, ack: click };
+                }
+                return { handled: true };
             },
             async botPlay(s) {
                 const move = bestMove(s.chess, DEPTH[level]);
