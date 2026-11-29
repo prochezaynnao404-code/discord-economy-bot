@@ -4,7 +4,7 @@ const { EmbedBuilder } = require("../utils/theme");
 const { OWNER_ID } = require("../config");
 const { EPHEMERAL } = require("../utils/helpers");
 const { createBackup, loadBackup, restoreBackup } = require("../security/backup");
-const { lockdown, unlock, isLocked } = require("../security/antiNuke");
+const { lockdown, unlock, isLocked } = require("../security/lockdown");
 
 module.exports = {
     data: new SlashCommandBuilder()
