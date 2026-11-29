@@ -15,7 +15,7 @@ test("pseudos stylés : ramenés à l'alphabet normal", () => {
         "🄹🄾🄷🄽": "JOHN", // carrés
         "ᴊᴏʜɴ ᴅᴏᴇ": "JOHN DOE", // petites capitales
         J̶o̶h̶n̶: "John", // barré
-        "J​o​hn": "John" // caractères invisibles
+        "J\u200bo\u200bhn": "John" // caractères invisibles
     };
     for (const [input, expected] of Object.entries(cases)) assert.strictEqual(plainText(input), expected, input);
 });

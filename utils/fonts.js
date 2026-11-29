@@ -68,9 +68,9 @@ function plainText(text) {
             .replace(SQUARED, squaredLetter)
             .replace(LOOKALIKE_RE, (ch) => LOOKALIKES[ch])
             // Accents décoratifs restés seuls (texte barré J̶o̶h̶n̶, souligné…)
-            .replace(/[̀-ͯ҉⃐-⃿]/g, "")
+            .replace(/[\u0300-\u036f\u0489\u20d0-\u20ff]/g, "")
             // Caractères invisibles
-            .replace(/[​-‏⁠-⁤﻿]/g, "")
+            .replace(/[\u200b-\u200f\u2060-\u2064\ufeff]/g, "")
             .replace(/\s+/g, " ")
             .trim()
     );
