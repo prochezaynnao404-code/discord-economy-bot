@@ -1,15 +1,16 @@
 /*
 ==================================================
 DESSIN
-- Grille de 16 × 16 pixels, palette de 16 couleurs
-- Un curseur se déplace avec des boutons ; crayon levé ou baissé
-- Outils : peindre, remplir, gomme, taille du pinceau, annuler
+- Grille de 16 × 16 pixels, palette de 16 couleurs (le blanc sert de gomme)
+- Pas de curseur : on choisit une ligne, puis les cases à colorier (plusieurs d'un coup)
+- Formes en deux points (A puis B) : trait, rectangle, cercle ; pot de peinture ; annuler
 - Une œuvre est stockée en texte : un caractère hexadécimal par pixel
 ==================================================
 */
 
 const SIZE = 16;
 const HISTORY_MAX = 30;
+const COLUMNS = "ABCDEFGHIJKLMNOP";
 
 // index 0 = blanc (fond)
 const PALETTE = [
@@ -31,6 +32,18 @@ const PALETTE = [
     { name: "Beige", hex: "#ffcc80", emoji: "🍪" }
 ];
 
+// shape : outil en deux points (A puis B)
+const TOOLS = [
+    { id: "cells", name: "Cases", emoji: "✏️", help: "Coche les cases à colorier sur la ligne choisie" },
+    { id: "line", name: "Trait", emoji: "📏", help: "Trait droit du point A au point B", shape: true },
+    { id: "rect", name: "Rectangle", emoji: "🔲", help: "Contour, du coin A au coin B", shape: true },
+    { id: "rectFill", name: "Rectangle plein", emoji: "◼️", help: "Rempli, du coin A au coin B", shape: true },
+    { id: "ellipse", name: "Cercle", emoji: "⭕", help: "Contour, dans le cadre A → B", shape: true },
+    { id: "ellipseFill", name: "Disque", emoji: "🔴", help: "Rempli, dans le cadre A → B", shape: true },
+    { id: "fill", name: "Remplir", emoji: "🪣", help: "Remplit la zone autour de la case choisie" }
+];
+const TOOL_BY_ID = Object.fromEntries(TOOLS.map((t) => [t.id, t]));
+
 const DRAWING = {
     SIZE,
     MAX_PER_USER: 12,
@@ -46,64 +59,127 @@ function isValidPixels(pixels) {
 function createCanvasState(pixels = blankPixels()) {
     return {
         pixels: Array.from(pixels, (c) => parseInt(c, 16)),
-        cursor: { x: Math.floor(SIZE / 2), y: Math.floor(SIZE / 2) },
         color: 1,
-        penDown: false,
-        step: 1,
-        brush: 1,
+        tool: "cells",
+        row: 0, // ligne active (0 = ligne 1)
+        anchor: null, // point A d'une forme en cours { x, y }
         history: []
     };
 }
 
 const serialize = (state) => state.pixels.map((p) => p.toString(16)).join("");
 const isBlank = (state) => state.pixels.every((p) => p === 0);
-const clamp = (v) => Math.max(0, Math.min(SIZE - 1, v));
+const inGrid = (v) => Number.isInteger(v) && v >= 0 && v < SIZE;
+const pointLabel = ({ x, y }) => `${COLUMNS[x]}${y + 1}`;
 
 function snapshot(state) {
     state.history.push(serialize(state));
     if (state.history.length > HISTORY_MAX) state.history.shift();
 }
 
-// Peint le pinceau (1 ou 3 pixels de côté) autour du curseur
-function stamp(state, color = state.color) {
-    const r = state.brush === 3 ? 1 : 0;
-    const { x, y } = state.cursor;
-    for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-            const px = x + dx;
-            const py = y + dy;
-            if (px >= 0 && py >= 0 && px < SIZE && py < SIZE) state.pixels[py * SIZE + px] = color;
+// Applique une liste de cases ; une seule étape d'annulation, rien si rien ne change
+function paintCells(state, cells, color = state.color) {
+    const changed = cells.filter(({ x, y }) => inGrid(x) && inGrid(y) && state.pixels[y * SIZE + x] !== color);
+    if (!changed.length) return false;
+    snapshot(state);
+    for (const { x, y } of changed) state.pixels[y * SIZE + x] = color;
+    return true;
+}
+
+// Ligne `row` : les colonnes cochées prennent la couleur ; les cases décochées
+// qui avaient cette couleur redeviennent blanches
+function setRowCells(state, row, columns) {
+    const checked = new Set(columns);
+    const before = serialize(state);
+    const next = [...state.pixels];
+    for (let x = 0; x < SIZE; x++) {
+        const i = row * SIZE + x;
+        if (checked.has(x)) next[i] = state.color;
+        else if (state.pixels[i] === state.color) next[i] = 0;
+    }
+    if (next.every((p, i) => p === state.pixels[i])) return false;
+    state.history.push(before);
+    if (state.history.length > HISTORY_MAX) state.history.shift();
+    state.pixels = next;
+    return true;
+}
+
+// ---------- Formes ----------
+
+function lineCells(a, b) {
+    const cells = [];
+    let { x, y } = a;
+    const dx = Math.abs(b.x - x);
+    const dy = -Math.abs(b.y - y);
+    const sx = x < b.x ? 1 : -1;
+    const sy = y < b.y ? 1 : -1;
+    let err = dx + dy;
+    for (;;) {
+        cells.push({ x, y });
+        if (x === b.x && y === b.y) return cells;
+        const e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            x += sx;
+        }
+        if (e2 <= dx) {
+            err += dx;
+            y += sy;
         }
     }
 }
 
-function paint(state) {
-    snapshot(state);
-    stamp(state);
+function box(a, b) {
+    return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) };
 }
 
-// Déplacement ; crayon baissé : on peint chaque case traversée
-function move(state, dx, dy) {
-    if (state.penDown) snapshot(state);
-    for (let i = 0; i < state.step; i++) {
-        const x = clamp(state.cursor.x + dx);
-        const y = clamp(state.cursor.y + dy);
-        if (x === state.cursor.x && y === state.cursor.y) break;
-        state.cursor = { x, y };
-        if (state.penDown) stamp(state);
+function rectCells(a, b, filled) {
+    const { x0, x1, y0, y1 } = box(a, b);
+    const cells = [];
+    for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+            if (filled || x === x0 || x === x1 || y === y0 || y === y1) cells.push({ x, y });
+        }
     }
+    return cells;
 }
+
+function ellipseCells(a, b, filled) {
+    const { x0, x1, y0, y1 } = box(a, b);
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const rx = (x1 - x0) / 2 + 0.5;
+    const ry = (y1 - y0) / 2 + 0.5;
+    const inside = (x, y) =>
+        x >= x0 && x <= x1 && y >= y0 && y <= y1 && ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
+    const cells = [];
+    for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+            if (!inside(x, y)) continue;
+            const edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1);
+            if (filled || edge) cells.push({ x, y });
+        }
+    }
+    return cells;
+}
+
+const SHAPES = {
+    line: (a, b) => lineCells(a, b),
+    rect: (a, b) => rectCells(a, b, false),
+    rectFill: (a, b) => rectCells(a, b, true),
+    ellipse: (a, b) => ellipseCells(a, b, false),
+    ellipseFill: (a, b) => ellipseCells(a, b, true)
+};
 
 // Pot de peinture (remplissage de la zone de même couleur)
-function fill(state) {
-    const { x, y } = state.cursor;
+function fillAt(state, { x, y }) {
     const target = state.pixels[y * SIZE + x];
     if (target === state.color) return false;
     snapshot(state);
     const stack = [[x, y]];
     while (stack.length) {
         const [cx, cy] = stack.pop();
-        if (cx < 0 || cy < 0 || cx >= SIZE || cy >= SIZE) continue;
+        if (!inGrid(cx) || !inGrid(cy)) continue;
         const i = cy * SIZE + cx;
         if (state.pixels[i] !== target) continue;
         state.pixels[i] = state.color;
@@ -112,7 +188,22 @@ function fill(state) {
     return true;
 }
 
+// Case choisie avec un outil à point : remplir, ou point A / point B d'une forme
+function usePoint(state, point) {
+    if (state.tool === "fill") return fillAt(state, point);
+    if (!SHAPES[state.tool]) return false;
+    if (!state.anchor) {
+        state.anchor = point;
+        return true;
+    }
+    const cells = SHAPES[state.tool](state.anchor, point);
+    state.anchor = null;
+    paintCells(state, cells);
+    return true;
+}
+
 function clear(state) {
+    state.anchor = null;
     if (isBlank(state)) return false;
     snapshot(state);
     state.pixels.fill(0);
@@ -126,39 +217,35 @@ function undo(state) {
     return true;
 }
 
-// Applique une action d'éditeur ; renvoie false si rien n'a changé
-const MOVES = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
-
+// Applique une action de l'éditeur ; renvoie false si rien n'a changé.
+// value : texte du menu choisi (tableau de colonnes pour "cells")
 function applyAction(state, action, value) {
-    if (MOVES[action]) {
-        const before = `${state.cursor.x},${state.cursor.y}`;
-        move(state, ...MOVES[action]);
-        return before !== `${state.cursor.x},${state.cursor.y}`;
-    }
     switch (action) {
-        case "paint":
-            paint(state);
-            return true;
-        case "pen":
-            state.penDown = !state.penDown;
-            if (state.penDown) paint(state);
-            return true;
-        case "fill":
-            return fill(state);
-        case "step":
-            state.step = state.step === 1 ? 3 : 1;
-            return true;
-        case "brush":
-            state.brush = state.brush === 1 ? 3 : 1;
-            return true;
-        case "eraser":
-            state.color = 0;
-            return true;
         case "color": {
             const c = Number(value);
             if (!Number.isInteger(c) || c < 0 || c >= PALETTE.length) return false;
             state.color = c;
             return true;
+        }
+        case "tool":
+            if (!TOOL_BY_ID[value]) return false;
+            state.tool = value;
+            state.anchor = null;
+            return true;
+        case "row": {
+            const r = Number(value);
+            if (!inGrid(r)) return false;
+            state.row = r;
+            return true;
+        }
+        case "cells": {
+            const columns = (Array.isArray(value) ? value : []).map(Number).filter(inGrid);
+            return setRowCells(state, state.row, columns);
+        }
+        case "point": {
+            const x = Number(value);
+            if (!inGrid(x)) return false;
+            return usePoint(state, { x, y: state.row });
         }
         case "undo":
             return undo(state);
@@ -357,13 +444,16 @@ module.exports = {
     DUEL,
     WORDS,
     WORD_LIST,
+    TOOLS,
+    TOOL_BY_ID,
+    COLUMNS,
+    pointLabel,
     blankPixels,
     isValidPixels,
     createCanvasState,
     serialize,
     isBlank,
     applyAction,
-    fill,
     normalize,
     checkGuess,
     wordHint,

@@ -14,7 +14,12 @@ const { EmbedBuilder } = require("../utils/theme");
 
 const { EPHEMERAL, money, duration, pick, lockUser, unlockUser } = require("../utils/helpers");
 const {
+    SIZE,
     PALETTE,
+    TOOLS,
+    TOOL_BY_ID,
+    COLUMNS,
+    pointLabel,
     DRAWING,
     DUEL,
     WORD_LIST,
@@ -43,55 +48,98 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function editorStatus(state) {
     const c = PALETTE[state.color];
+    const tool = TOOL_BY_ID[state.tool];
+    let howTo;
+    if (state.tool === "cells") {
+        howTo = `Coche dans le dernier menu les cases de la **ligne ${state.row + 1}** à mettre en ${c.name.toLowerCase()} (décocher = effacer).`;
+    } else if (state.tool === "fill") {
+        howTo = `Choisis une ligne, puis la colonne de la zone à remplir.`;
+    } else if (state.anchor) {
+        howTo = `Point A : **${pointLabel(state.anchor)}**. Choisis maintenant le point B (ligne, puis colonne).`;
+    } else {
+        howTo = `Choisis le point A : une ligne, puis une colonne.`;
+    }
     return (
-        `📍 Case **${state.cursor.x + 1}, ${state.cursor.y + 1}** · ${c.emoji} **${c.name}**${state.color === 0 ? " (gomme)" : ""}\n` +
-        (state.penDown
-            ? "✏️ **Crayon baissé** : tu peins en te déplaçant"
-            : "✏️ Crayon levé : 🖌️ pour peindre une case") +
-        ` · Pas ×${state.step} · Taille ${state.brush}`
+        `${c.emoji} **${c.name}**${state.color === 0 ? " (gomme)" : ""} · ${tool.emoji} **${tool.name}** · ` +
+        `Ligne **${state.row + 1}**\n${howTo}`
     );
 }
 
+// 5 rangées : couleur, outil, ligne, cases de la ligne (ou point), boutons
 function editorRows(state, prefix, extra = []) {
-    const btn = (action, emoji, label, style = ButtonStyle.Secondary) => {
-        const b = new ButtonBuilder().setCustomId(`${prefix}:${action}`).setEmoji(emoji).setStyle(style);
-        if (label) b.setLabel(label);
-        return b;
+    const btn = (action, emoji, label) =>
+        new ButtonBuilder()
+            .setCustomId(`${prefix}:${action}`)
+            .setEmoji(emoji)
+            .setLabel(label)
+            .setStyle(ButtonStyle.Secondary);
+    const select = (action, placeholder, options, multi = false) => {
+        const menu = new StringSelectMenuBuilder()
+            .setCustomId(`${prefix}:${action}`)
+            .setPlaceholder(placeholder)
+            .addOptions(options);
+        if (multi) menu.setMinValues(0).setMaxValues(options.length);
+        return new ActionRowBuilder().addComponents(menu);
     };
+
+    const rowPixels = Array.from({ length: SIZE }, (_, x) => state.pixels[state.row * SIZE + x]);
+    const columnOptions = rowPixels.map((p, x) => ({
+        label: `${COLUMNS[x]}${state.row + 1}`,
+        value: String(x),
+        emoji: PALETTE[p].emoji,
+        default: state.tool === "cells" && p === state.color
+    }));
+    const pointStep = state.anchor ? "B" : "A";
+    const columnMenu =
+        state.tool === "cells"
+            ? select(
+                  "cells",
+                  `✏️ Cases de la ligne ${state.row + 1} en ${PALETTE[state.color].name}…`,
+                  columnOptions,
+                  true
+              )
+            : select(
+                  "point",
+                  state.tool === "fill"
+                      ? `🪣 Colonne à remplir (ligne ${state.row + 1})…`
+                      : `📍 Point ${pointStep} : colonne (ligne ${state.row + 1})…`,
+                  columnOptions
+              );
+
     return [
-        new ActionRowBuilder().addComponents(
-            btn("left", "⬅️", null, ButtonStyle.Primary),
-            btn("up", "⬆️", null, ButtonStyle.Primary),
-            btn("down", "⬇️", null, ButtonStyle.Primary),
-            btn("right", "➡️", null, ButtonStyle.Primary),
-            btn("paint", "🖌️", "Peindre", ButtonStyle.Success)
+        select(
+            "color",
+            "🎨 Couleur…",
+            PALETTE.map((c, i) => ({
+                label: i === 0 ? `${c.name} (gomme)` : c.name,
+                value: String(i),
+                emoji: c.emoji,
+                default: i === state.color
+            }))
         ),
-        new ActionRowBuilder().addComponents(
-            btn(
-                "pen",
-                "✏️",
-                state.penDown ? "Lever" : "Baisser",
-                state.penDown ? ButtonStyle.Danger : ButtonStyle.Secondary
-            ),
-            btn("fill", "🪣", "Remplir"),
-            btn("step", "⏩", `Pas ×${state.step}`),
-            btn("brush", "🔘", `Taille ${state.brush}`),
-            btn("undo", "↩️", "Annuler")
+        select(
+            "tool",
+            "🧰 Outil…",
+            TOOLS.map((t) => ({
+                label: t.name,
+                value: t.id,
+                emoji: t.emoji,
+                description: t.help,
+                default: t.id === state.tool
+            }))
         ),
-        new ActionRowBuilder().addComponents(
-            new StringSelectMenuBuilder()
-                .setCustomId(`${prefix}:color`)
-                .setPlaceholder("🎨 Couleur…")
-                .addOptions(
-                    PALETTE.map((c, i) => ({
-                        label: c.name,
-                        value: String(i),
-                        emoji: c.emoji,
-                        default: i === state.color
-                    }))
-                )
+        select(
+            "row",
+            "↕️ Ligne…",
+            Array.from({ length: SIZE }, (_, y) => ({
+                label: `Ligne ${y + 1}`,
+                value: String(y),
+                description: Array.from({ length: SIZE }, (_, x) => PALETTE[state.pixels[y * SIZE + x]].emoji).join(""),
+                default: y === state.row
+            }))
         ),
-        new ActionRowBuilder().addComponents(btn("eraser", "🧽", "Gomme"), btn("clear", "🗑️", "Tout effacer"), ...extra)
+        columnMenu,
+        new ActionRowBuilder().addComponents(btn("undo", "↩️", "Annuler"), btn("clear", "🗑️", "Tout effacer"), ...extra)
     ];
 }
 
@@ -114,26 +162,9 @@ function editorPayload(state, { prefix, title, text = "", color = "Blurple", ext
 function handleEditorClick(state, click, prefix) {
     if (!click.customId.startsWith(`${prefix}:`)) return null;
     const action = click.customId.slice(prefix.length + 1);
-    const value = click.values?.[0];
-    if (
-        ![
-            "left",
-            "right",
-            "up",
-            "down",
-            "paint",
-            "pen",
-            "fill",
-            "step",
-            "brush",
-            "eraser",
-            "color",
-            "undo",
-            "clear"
-        ].includes(action)
-    ) {
-        return null;
-    }
+    if (!["color", "tool", "row", "cells", "point", "undo", "clear"].includes(action)) return null;
+    // Le menu des cases est à choix multiple : on transmet toutes les colonnes cochées
+    const value = action === "cells" ? click.values : click.values?.[0];
     applyAction(state, action, value);
     return action;
 }
@@ -203,7 +234,7 @@ async function runAtelier(open, economy, userId, drawing = null) {
         ...view(
             drawing
                 ? "Tu modifies ton œuvre. Pense à 💾 enregistrer."
-                : "Déplace le curseur avec les flèches et peins ! **✏️ Baisser** le crayon pour tracer des traits."
+                : "Choisis une **ligne**, puis coche ses **cases** à colorier. Les **outils** tracent aussi traits, rectangles et cercles."
         ),
         flags: EPHEMERAL,
         withResponse: true
@@ -212,14 +243,9 @@ async function runAtelier(open, economy, userId, drawing = null) {
     const collector = message.createMessageComponentCollector({ idle: 10 * 60 * 1000 });
     collector.on("collect", async (click) => {
         if (click.user.id !== userId) return;
+        const before = serialize(state);
         if (handleEditorClick(state, click, "atelier")) {
-            if (
-                !["left", "right", "up", "down", "step", "brush", "color", "eraser"].includes(
-                    click.customId.split(":")[1]
-                )
-            ) {
-                art.dirty = true;
-            }
+            if (serialize(state) !== before) art.dirty = true;
             art.confirmClose = false;
             return click.update(view()).catch(() => {});
         }
@@ -448,7 +474,7 @@ DESSINE ET DEVINE (à deux)
 */
 
 function publicDrawing(state) {
-    return new AttachmentBuilder(renderEditor(state, { showCursor: false }), { name: "dessin.png" });
+    return new AttachmentBuilder(renderEditor(state, { showGuides: false }), { name: "dessin.png" });
 }
 
 async function invite(interaction, opponent) {

@@ -1,12 +1,12 @@
 const path = require("path");
 const { createCanvas, GlobalFonts } = require("@napi-rs/canvas");
 
-const { SIZE, PALETTE } = require("./drawing");
+const { SIZE, PALETTE, COLUMNS } = require("./drawing");
 
 /*
 ==================================================
 RENDU DES DESSINS
-- renderEditor : grille, curseur et palette (pendant le dessin)
+- renderEditor : grille, repères A–P / 1–16, ligne active et palette (pendant le dessin)
 - renderArtwork : œuvre encadrée, sans grille (galerie, résultats)
 ==================================================
 */
@@ -36,12 +36,12 @@ function roundRect(ctx, x, y, w, h, r) {
     ctx.closePath();
 }
 
-// state : { pixels, cursor, color, brush, penDown } ; showCursor : false pour la vue publique
-function renderEditor(state, { showCursor = true } = {}) {
+// state : { pixels, color, row, anchor } ; showGuides : false pour la vue publique (dessin seul)
+function renderEditor(state, { showGuides = true } = {}) {
     const cell = 26;
-    const pad = 18;
+    const pad = showGuides ? 30 : 18; // place pour les lettres et numéros
     const grid = SIZE * cell;
-    const paletteH = showCursor ? 46 : 0;
+    const paletteH = showGuides ? 46 : 0;
     const canvas = createCanvas(grid + pad * 2, grid + pad * 2 + paletteH);
     const ctx = canvas.getContext("2d");
 
@@ -74,27 +74,42 @@ function renderEditor(state, { showCursor = true } = {}) {
         ctx.stroke();
     }
 
-    if (showCursor) {
-        const r = state.brush === 3 ? 1 : 0;
-        const x0 = Math.max(0, state.cursor.x - r);
-        const y0 = Math.max(0, state.cursor.y - r);
-        const x1 = Math.min(SIZE - 1, state.cursor.x + r);
-        const y1 = Math.min(SIZE - 1, state.cursor.y + r);
-        const cx = pad + x0 * cell;
-        const cy = pad + y0 * cell;
-        const w = (x1 - x0 + 1) * cell;
-        const h = (y1 - y0 + 1) * cell;
-        // Aperçu de la couleur au centre du curseur
-        ctx.fillStyle = PALETTE[state.color].hex;
-        ctx.globalAlpha = 0.55;
-        ctx.fillRect(pad + state.cursor.x * cell + 7, pad + state.cursor.y * cell + 7, cell - 14, cell - 14);
-        ctx.globalAlpha = 1;
+    if (showGuides) {
+        // Lettres des colonnes (A–P) et numéros des lignes (1–16), ligne active en jaune
+        ctx.font = "15px Poppins";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (let i = 0; i < SIZE; i++) {
+            const p = pad + i * cell + cell / 2;
+            ctx.fillStyle = "#a3acbd";
+            ctx.fillText(COLUMNS[i], p, pad / 2);
+            ctx.fillStyle = i === state.row ? "#f7c948" : "#a3acbd";
+            ctx.fillText(String(i + 1), pad / 2, p);
+            ctx.fillText(String(i + 1), pad + grid + pad / 2, p);
+        }
+
+        // Ligne active : cadre blanc et noir
+        const ry = pad + state.row * cell;
         ctx.lineWidth = 4;
         ctx.strokeStyle = "#ffffff";
-        ctx.strokeRect(cx + 1, cy + 1, w - 2, h - 2);
+        ctx.strokeRect(pad + 1, ry + 1, grid - 2, cell - 2);
         ctx.lineWidth = 2;
-        ctx.strokeStyle = state.penDown ? "#e53935" : "#111111";
-        ctx.strokeRect(cx + 1, cy + 1, w - 2, h - 2);
+        ctx.strokeStyle = "#111111";
+        ctx.strokeRect(pad + 1, ry + 1, grid - 2, cell - 2);
+
+        // Point A d'une forme en cours
+        if (state.anchor) {
+            const ax = pad + state.anchor.x * cell;
+            const ay = pad + state.anchor.y * cell;
+            ctx.fillStyle = PALETTE[state.color].hex;
+            ctx.fillRect(ax + 5, ay + 5, cell - 10, cell - 10);
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = "#e53935";
+            ctx.strokeRect(ax + 1.5, ay + 1.5, cell - 3, cell - 3);
+            ctx.fillStyle = "#e53935";
+            ctx.font = "13px Poppins";
+            ctx.fillText("A", ax + cell / 2, ay - 7 < 0 ? ay + cell + 7 : ay - 7);
+        }
 
         // Palette en bas, couleur choisie entourée
         const sw = grid / PALETTE.length;

@@ -22,73 +22,116 @@ const { syncTitles } = require("../utils/titles");
 
 const at = (s, x, y) => s.pixels[y * SIZE + x];
 
-test("peindre, crayon baissé, pas ×3 et bords de la toile", () => {
+const row = (s, y) => Array.from({ length: SIZE }, (_, x) => at(s, x, y));
+
+test("cases : on coche plusieurs cases d'une ligne d'un coup ; décocher efface", () => {
     const s = createCanvasState();
     assert.ok(isBlank(s));
-    applyAction(s, "paint");
-    assert.strictEqual(at(s, 8, 8), 1);
-
     applyAction(s, "color", "4");
-    applyAction(s, "pen"); // baisser = peint la case courante
-    applyAction(s, "step");
-    applyAction(s, "right"); // 3 cases peintes en rouge
-    assert.deepStrictEqual([at(s, 8, 8), at(s, 9, 8), at(s, 10, 8), at(s, 11, 8)], [4, 4, 4, 4]);
-    assert.deepStrictEqual(s.cursor, { x: 11, y: 8 });
+    applyAction(s, "row", "2");
+    assert.ok(applyAction(s, "cells", ["0", "1", "5"]));
+    assert.deepStrictEqual(row(s, 2).slice(0, 6), [4, 4, 0, 0, 0, 4]);
 
-    for (let i = 0; i < 5; i++) applyAction(s, "right");
-    assert.strictEqual(s.cursor.x, SIZE - 1); // bloqué au bord
-    assert.strictEqual(applyAction(s, "right"), false);
+    // Mêmes cases : rien ne change, pas d'étape d'annulation en plus
+    assert.strictEqual(applyAction(s, "cells", ["0", "1", "5"]), false);
+    assert.strictEqual(s.history.length, 1);
+
+    // Décocher la case B3 la remet en blanc ; une autre couleur n'est pas touchée
+    applyAction(s, "color", "1");
+    applyAction(s, "cells", ["3"]);
+    applyAction(s, "color", "4");
+    applyAction(s, "cells", ["0", "5"]);
+    assert.deepStrictEqual(row(s, 2).slice(0, 6), [4, 0, 0, 1, 0, 4]);
+
+    assert.strictEqual(applyAction(s, "row", "16"), false); // hors de la toile
     assert.strictEqual(applyAction(s, "color", "99"), false);
+    assert.strictEqual(applyAction(s, "tool", "pinceau"), false);
 });
 
-test("taille 3, remplissage, gomme, annuler et tout effacer", () => {
+test("formes en deux points : trait, rectangle, cercle", () => {
     const s = createCanvasState();
-    applyAction(s, "brush");
-    applyAction(s, "paint");
-    let painted = s.pixels.filter((p) => p === 1).length;
-    assert.strictEqual(painted, 9);
+    const point = (x, y) => {
+        applyAction(s, "row", String(y));
+        applyAction(s, "point", String(x));
+    };
+
+    applyAction(s, "tool", "line");
+    point(0, 0);
+    assert.deepStrictEqual(s.anchor, { x: 0, y: 0 });
+    assert.ok(isBlank(s)); // rien n'est peint avant le point B
+    point(3, 3);
+    assert.strictEqual(s.anchor, null);
+    assert.deepStrictEqual(
+        [0, 1, 2, 3].map((i) => at(s, i, i)),
+        [1, 1, 1, 1]
+    );
+
+    applyAction(s, "clear");
+    applyAction(s, "tool", "rect");
+    point(2, 2);
+    point(5, 4);
+    assert.deepStrictEqual(row(s, 2).slice(2, 6), [1, 1, 1, 1]);
+    assert.deepStrictEqual(row(s, 3).slice(2, 6), [1, 0, 0, 1]); // contour seulement
+
+    applyAction(s, "clear");
+    applyAction(s, "tool", "ellipseFill");
+    point(0, 0);
+    point(4, 4);
+    assert.strictEqual(at(s, 2, 2), 1); // centre rempli
+    assert.strictEqual(at(s, 0, 0), 0); // coins vides
+    const disk = s.pixels.filter((p) => p === 1).length;
+
+    applyAction(s, "clear");
+    applyAction(s, "tool", "ellipse");
+    point(0, 0);
+    point(4, 4);
+    assert.strictEqual(at(s, 2, 2), 0); // cercle vide au centre
+    assert.strictEqual(at(s, 2, 0), 1);
+    assert.ok(s.pixels.filter((p) => p === 1).length < disk);
+
+    // Changer d'outil oublie le point A
+    point(1, 1);
+    applyAction(s, "tool", "line");
+    assert.strictEqual(s.anchor, null);
+});
+
+test("remplissage, annuler et tout effacer", () => {
+    const s = createCanvasState();
+    // trait vertical noir en colonne I (x = 8)
+    applyAction(s, "tool", "line");
+    applyAction(s, "row", "0");
+    applyAction(s, "point", "8");
+    applyAction(s, "row", String(SIZE - 1));
+    applyAction(s, "point", "8");
+
+    applyAction(s, "tool", "fill");
+    applyAction(s, "color", "6");
+    applyAction(s, "row", "5");
+    applyAction(s, "point", "0");
+    assert.strictEqual(at(s, 7, 5), 6);
+    assert.strictEqual(at(s, 9, 5), 0); // de l'autre côté du trait
+    assert.strictEqual(applyAction(s, "point", "0"), false); // déjà de cette couleur
 
     applyAction(s, "undo");
-    assert.ok(isBlank(s));
-
-    applyAction(s, "color", "10");
-    applyAction(s, "fill"); // toute la toile en bleu
-    assert.ok(s.pixels.every((p) => p === 10));
-    assert.strictEqual(applyAction(s, "fill"), false); // déjà de cette couleur
-
-    applyAction(s, "eraser");
-    applyAction(s, "brush"); // retour à 1
-    applyAction(s, "paint");
-    assert.strictEqual(at(s, 8, 8), 0);
+    assert.strictEqual(at(s, 7, 5), 0);
+    assert.strictEqual(at(s, 8, 5), 1);
 
     applyAction(s, "clear");
     assert.ok(isBlank(s));
     applyAction(s, "undo");
-    assert.strictEqual(at(s, 0, 0), 10);
-});
-
-test("le remplissage s'arrête aux contours", () => {
-    const s = createCanvasState();
-    // ligne verticale noire en x = 8
-    s.cursor = { x: 8, y: 0 };
-    applyAction(s, "pen");
-    for (let i = 0; i < SIZE; i++) applyAction(s, "down");
-    applyAction(s, "pen");
-    s.cursor = { x: 0, y: 0 };
-    applyAction(s, "color", "6");
-    applyAction(s, "fill");
-    assert.strictEqual(at(s, 7, 5), 6);
-    assert.strictEqual(at(s, 9, 5), 0); // de l'autre côté du trait
+    assert.strictEqual(at(s, 8, 0), 1);
 });
 
 test("sérialisation : 256 caractères hexadécimaux, aller-retour", () => {
     const s = createCanvasState();
     applyAction(s, "color", "15");
-    applyAction(s, "paint");
+    applyAction(s, "cells", ["8"]);
+    s.anchor = { x: 3, y: 3 };
     const text = serialize(s);
     assert.ok(isValidPixels(text));
     assert.strictEqual(serialize(createCanvasState(text)), text);
     assert.ok(renderEditor(s).length > 1000);
+    assert.ok(renderEditor(s, { showGuides: false }).length > 1000);
     assert.ok(renderArtwork(text, { title: "Test", author: "par moi" }).length > 1000);
 });
 
