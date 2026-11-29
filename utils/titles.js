@@ -381,7 +381,7 @@ function titleContext(economy, userId) {
         dailyStreak: user.dailyStreak,
         level: user.level,
         rank: economy.levelRank(userId),
-        taxPaid: economy.getTaxSummary(userId).total,
+        taxPaid: economy.tax.getTaxSummary(userId).total,
         business,
         botCount: business ? economy.business.getBusinessView(business.id).stats.botCount : 0,
         awards: economy.business.countEmployeeAwards(userId),

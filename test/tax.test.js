@@ -43,7 +43,7 @@ test("prélèvement : poche puis banque, argent détruit, historique", () => {
     eco.deposit("riche", 1_495_000); // poche 5 000, banque 1 495 000
     eco.addMoney("pauvre", 500_000);
 
-    const result = eco.collectWealthTax((w) => computeWealthTax(w).total, 1000);
+    const result = eco.tax.collectWealthTax((w) => computeWealthTax(w).total, 1000);
     assert.strictEqual(result.total, 5_000);
     assert.deepStrictEqual(result.payers, [{ userId: "riche", amount: 5_000, wealth: 1_500_000 }]);
 
@@ -52,11 +52,11 @@ test("prélèvement : poche puis banque, argent détruit, historique", () => {
     assert.strictEqual(riche.bank, 1_495_000);
     assert.strictEqual(eco.getUser("pauvre").money, 500_000);
 
-    const summary = eco.getTaxSummary("riche");
+    const summary = eco.tax.getTaxSummary("riche");
     assert.strictEqual(summary.total, 5_000);
     assert.strictEqual(summary.last.at, 1000);
-    assert.strictEqual(eco.totalTaxDestroyed(), 5_000);
-    assert.strictEqual(eco.recentTaxRuns()[0].payers, 1);
+    assert.strictEqual(eco.tax.totalTaxDestroyed(), 5_000);
+    assert.strictEqual(eco.tax.recentTaxRuns()[0].payers, 1);
 });
 
 test("réglages : lecture / écriture", () => {

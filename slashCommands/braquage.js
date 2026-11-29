@@ -350,7 +350,7 @@ async function runHeist(interaction, message, state, economy) {
 
     const now = Date.now();
     const result = resolveHeist(state.target, members, results);
-    economy.finishHeist(result.outcomes, state.target, now);
+    economy.heist.finishHeist(result.outcomes, state.target, now);
     for (const m of members) active.delete(m.userId);
 
     const notices = members
@@ -379,7 +379,7 @@ async function launch(interaction, economy) {
     if (active.has(leader)) {
         return interaction.reply({ content: "❌ Tu es déjà dans une équipe de braquage.", flags: EPHEMERAL });
     }
-    const blocker = economy.heistBlocker(leader, { fee: target.fee, cooldown: HEIST.COOLDOWN });
+    const blocker = economy.heist.heistBlocker(leader, { fee: target.fee, cooldown: HEIST.COOLDOWN });
     if (blocker) {
         return interaction.reply({ content: `❌ Impossible : ${blockerText(blocker, target)}.`, flags: EPHEMERAL });
     }
@@ -417,7 +417,7 @@ async function launch(interaction, economy) {
             if (holder && holder !== uid) return deny(b, "❌ Ce rôle est déjà pris.");
             if (!state.members.has(uid)) {
                 if (active.has(uid)) return deny(b, "❌ Tu es déjà dans une autre équipe de braquage.");
-                const why = economy.heistBlocker(uid, limits);
+                const why = economy.heist.heistBlocker(uid, limits);
                 if (why) return deny(b, `❌ Tu ne peux pas rejoindre : ${blockerText(why, target)}.`);
                 active.add(uid);
             }
@@ -450,7 +450,7 @@ async function launch(interaction, economy) {
                     `❌ Il faut au moins **${target.minPlayers} joueurs** et que chacun ait choisi un rôle.`
                 );
             }
-            const start = economy.startHeist([...state.members.keys()], limits);
+            const start = economy.heist.startHeist([...state.members.keys()], limits);
             if (!start.ok) {
                 const lines = start.problems.map((p) => `<@${p.userId}> : ${blockerText(p, target)}`);
                 if (start.problems.some((p) => p.userId === state.leader)) {
@@ -501,7 +501,7 @@ async function launch(interaction, economy) {
 
 async function prison(interaction, economy) {
     const userId = interaction.user.id;
-    const jail = economy.getJail(userId);
+    const jail = economy.heist.getJail(userId);
     const user = economy.getUser(userId);
 
     if (!jail) {
@@ -553,7 +553,7 @@ async function prison(interaction, economy) {
         if (b.user.id !== userId) {
             return b.reply({ content: "❌ Ce n'est pas ta cellule.", flags: EPHEMERAL }).catch(() => {});
         }
-        const paid = economy.payBail(userId);
+        const paid = economy.heist.payBail(userId);
         if (paid.status === "money") {
             return b.update(view(`❌ Il te faut ${money(paid.bail)} en poche.`)).catch(() => {});
         }
@@ -581,7 +581,7 @@ async function prison(interaction, economy) {
 }
 
 async function ranking(interaction, economy) {
-    const rows = economy.topHeisters(10);
+    const rows = economy.heist.topHeisters(10);
     const text = rows.length
         ? rows
               .map(

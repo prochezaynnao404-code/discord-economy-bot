@@ -7,6 +7,8 @@ const { BusinessRepo, migrateBusiness } = require("./db/business");
 const { DrawingRepo, migrateDrawing } = require("./db/drawing");
 const { BarRepo, migrateBar } = require("./db/bar");
 const { AdventRepo, migrateAdvent } = require("./db/advent");
+const { HeistRepo } = require("./db/heist");
+const { TaxRepo, migrateTax } = require("./db/tax");
 
 // Colonnes de la table users : ajoutées automatiquement si elles manquent
 const USER_COLUMNS = {
@@ -86,6 +88,7 @@ function migrate(db) {
     migrateDrawing(db);
     migrateBar(db);
     migrateAdvent(db);
+    migrateTax(db);
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS inventory (
@@ -97,18 +100,6 @@ function migrate(db) {
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT
-        );
-        CREATE TABLE IF NOT EXISTS tax_payments (
-            userId TEXT NOT NULL,
-            amount INTEGER NOT NULL,
-            wealth INTEGER NOT NULL,
-            at INTEGER NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_tax_payments_user ON tax_payments(userId, at DESC);
-        CREATE TABLE IF NOT EXISTS tax_runs (
-            at INTEGER NOT NULL,
-            total INTEGER NOT NULL,
-            payers INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS member_joins (
             guildId TEXT NOT NULL,
@@ -149,6 +140,8 @@ class Economy {
         this.drawing = new DrawingRepo(this.db, this);
         this.bar = new BarRepo(this.db, this);
         this.advent = new AdventRepo(this.db, this);
+        this.heist = new HeistRepo(this.db, this);
+        this.tax = new TaxRepo(this.db);
     }
 
     // ---------- Utilisateurs ----------
@@ -382,78 +375,6 @@ class Economy {
         return true;
     }
 
-    // ---------- Braquage en équipe et prison ----------
-
-    // null si libre, sinon { until, remaining, bail }
-    getJail(userId, now = Date.now()) {
-        const u = this.findUser(userId);
-        if (!u || u.jailUntil <= now) return null;
-        return { until: u.jailUntil, remaining: u.jailUntil - now, bail: u.jailBail };
-    }
-
-    // Vérifie une recrue (sans rien modifier) : null si OK, sinon { reason, remaining }
-    heistBlocker(userId, { fee, cooldown }, now = Date.now()) {
-        const u = this.getUser(userId);
-        if (u.jailUntil > now) return { reason: "jail", remaining: u.jailUntil - now };
-        if (u.lastHeist + cooldown > now) return { reason: "cooldown", remaining: u.lastHeist + cooldown - now };
-        if (u.money < fee) return { reason: "money", remaining: 0 };
-        return null;
-    }
-
-    // Départ du braquage : tout le monde paie le matériel, ou personne
-    startHeist(userIds, { fee, cooldown }, now = Date.now()) {
-        return this.db.transaction(() => {
-            const problems = [];
-            for (const userId of userIds) {
-                const blocker = this.heistBlocker(userId, { fee, cooldown }, now);
-                if (blocker) problems.push({ userId, ...blocker });
-            }
-            if (problems.length) return { ok: false, problems };
-            const start = this.db.prepare(
-                "UPDATE users SET money = money - ?, lastHeist = ?, heists = heists + 1 WHERE userId = ?"
-            );
-            for (const userId of userIds) start.run(fee, now, userId);
-            return { ok: true, problems: [] };
-        })();
-    }
-
-    // outcomes : [{ userId, caught, gain }]
-    finishHeist(outcomes, { jail, bail }, now = Date.now()) {
-        this.db.transaction(() => {
-            const arrest = this.db.prepare(
-                "UPDATE users SET jailUntil = ?, jailBail = ?, jailCount = jailCount + 1 WHERE userId = ?"
-            );
-            const pay = this.db.prepare(
-                "UPDATE users SET money = money + ?, heistsWon = heistsWon + 1, heistLoot = heistLoot + ? WHERE userId = ?"
-            );
-            for (const o of outcomes) {
-                this.ensureUser(o.userId);
-                if (o.caught) arrest.run(now + jail, bail, o.userId);
-                else if (o.gain > 0) pay.run(o.gain, o.gain, o.userId);
-            }
-        })();
-    }
-
-    // La caution est détruite. { status: "free" | "money" | "ok", bail }
-    payBail(userId, now = Date.now()) {
-        return this.db.transaction(() => {
-            const jail = this.getJail(userId, now);
-            if (!jail) return { status: "free", bail: 0 };
-            if (!this.takeMoney(userId, jail.bail)) return { status: "money", bail: jail.bail };
-            this.db.prepare("UPDATE users SET jailUntil = 0, jailBail = 0 WHERE userId = ?").run(userId);
-            return { status: "ok", bail: jail.bail };
-        })();
-    }
-
-    topHeisters(limit = 10) {
-        return this.db
-            .prepare(
-                "SELECT userId, heists, heistsWon, heistLoot, jailCount FROM users WHERE heists > 0 " +
-                    "ORDER BY heistLoot DESC, heistsWon DESC LIMIT ?"
-            )
-            .all(limit);
-    }
-
     // ---------- Inventaire ----------
 
     getInventory(userId) {
@@ -517,51 +438,6 @@ class Economy {
                 "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
             )
             .run(key, value);
-    }
-
-    // ---------- Impôt sur la fortune ----------
-
-    // taxOf(patrimoine) -> montant. Prélève la poche d'abord, puis la banque. L'argent est détruit.
-    collectWealthTax(taxOf, now = Date.now()) {
-        return this.db.transaction(() => {
-            const users = this.db.prepare("SELECT userId, money, bank FROM users WHERE money + bank > 0").all();
-            const takeMoney = this.db.prepare("UPDATE users SET money = money - ?, bank = bank - ? WHERE userId = ?");
-            const log = this.db.prepare("INSERT INTO tax_payments (userId, amount, wealth, at) VALUES (?, ?, ?, ?)");
-            const payers = [];
-            let total = 0;
-
-            for (const u of users) {
-                const wealth = u.money + u.bank;
-                const amount = Math.min(wealth, taxOf(wealth));
-                if (amount <= 0) continue;
-                const fromPocket = Math.min(u.money, amount);
-                takeMoney.run(fromPocket, amount - fromPocket, u.userId);
-                log.run(u.userId, amount, wealth, now);
-                payers.push({ userId: u.userId, amount, wealth });
-                total += amount;
-            }
-
-            this.db.prepare("INSERT INTO tax_runs (at, total, payers) VALUES (?, ?, ?)").run(now, total, payers.length);
-            return { total, payers };
-        })();
-    }
-
-    getTaxSummary(userId) {
-        const last = this.db
-            .prepare("SELECT amount, wealth, at FROM tax_payments WHERE userId = ? ORDER BY at DESC LIMIT 1")
-            .get(userId);
-        const { total, count } = this.db
-            .prepare("SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count FROM tax_payments WHERE userId = ?")
-            .get(userId);
-        return { last: last || null, total, count };
-    }
-
-    recentTaxRuns(limit = 5) {
-        return this.db.prepare("SELECT * FROM tax_runs ORDER BY at DESC LIMIT ?").all(limit);
-    }
-
-    totalTaxDestroyed() {
-        return this.db.prepare("SELECT COALESCE(SUM(total), 0) AS total FROM tax_runs").get().total;
     }
 
     // ---------- Sauvegardes ----------

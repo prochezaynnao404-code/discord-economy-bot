@@ -96,7 +96,7 @@ test("base : départ tout ou rien, prison, caution détruite, titres", () => {
     eco.addMoney("a", 5000);
     eco.addMoney("b", 1000);
 
-    const fail = eco.startHeist(["a", "b"], limits, T);
+    const fail = eco.heist.startHeist(["a", "b"], limits, T);
     assert.strictEqual(fail.ok, false);
     assert.deepStrictEqual(
         fail.problems.map((p) => [p.userId, p.reason]),
@@ -105,12 +105,12 @@ test("base : départ tout ou rien, prison, caution détruite, titres", () => {
     assert.strictEqual(eco.getUser("a").money, 5000); // personne n'a payé
 
     eco.addMoney("b", 5000);
-    assert.ok(eco.startHeist(["a", "b"], limits, T).ok);
+    assert.ok(eco.heist.startHeist(["a", "b"], limits, T).ok);
     assert.strictEqual(eco.getUser("a").money, 3000);
-    assert.strictEqual(eco.heistBlocker("a", limits, T + 1000).reason, "cooldown");
-    assert.strictEqual(eco.heistBlocker("a", limits, T + HEIST.COOLDOWN), null);
+    assert.strictEqual(eco.heist.heistBlocker("a", limits, T + 1000).reason, "cooldown");
+    assert.strictEqual(eco.heist.heistBlocker("a", limits, T + HEIST.COOLDOWN), null);
 
-    eco.finishHeist(
+    eco.heist.finishHeist(
         [
             { userId: "a", caught: false, gain: 40_000 },
             { userId: "b", caught: true, gain: 0 }
@@ -121,26 +121,26 @@ test("base : départ tout ou rien, prison, caution détruite, titres", () => {
     const a = eco.getUser("a");
     assert.strictEqual(a.money, 43_000);
     assert.strictEqual(a.heistsWon, 1);
-    assert.strictEqual(eco.getJail("a", T), null);
+    assert.strictEqual(eco.heist.getJail("a", T), null);
 
-    const jail = eco.getJail("b", T);
+    const jail = eco.heist.getJail("b", T);
     assert.strictEqual(jail.until, T + TARGETS.superette.jail);
-    assert.strictEqual(eco.heistBlocker("b", limits, T + 1000).reason, "jail");
-    assert.strictEqual(eco.payBail("b", T + 1000).status, "money");
+    assert.strictEqual(eco.heist.heistBlocker("b", limits, T + 1000).reason, "jail");
+    assert.strictEqual(eco.heist.payBail("b", T + 1000).status, "money");
     eco.addMoney("b", 20_000);
-    assert.strictEqual(eco.payBail("b", T + 1000).status, "ok");
+    assert.strictEqual(eco.heist.payBail("b", T + 1000).status, "ok");
     assert.strictEqual(eco.getUser("b").money, 4000 + 20_000 - TARGETS.superette.bail);
-    assert.strictEqual(eco.getJail("b", T + 1000), null);
-    assert.strictEqual(eco.payBail("b", T + 1000).status, "free");
+    assert.strictEqual(eco.heist.getJail("b", T + 1000), null);
+    assert.strictEqual(eco.heist.payBail("b", T + 1000).status, "free");
 
     // La prison se termine aussi toute seule
-    eco.finishHeist([{ userId: "b", caught: true, gain: 0 }], TARGETS.superette, T);
-    assert.ok(eco.getJail("b", T + 1000));
-    assert.strictEqual(eco.getJail("b", T + TARGETS.superette.jail), null);
+    eco.heist.finishHeist([{ userId: "b", caught: true, gain: 0 }], TARGETS.superette, T);
+    assert.ok(eco.heist.getJail("b", T + 1000));
+    assert.strictEqual(eco.heist.getJail("b", T + TARGETS.superette.jail), null);
 
     assert.ok(syncTitles(eco, "a").some((t) => t.id === "complice"));
     assert.deepStrictEqual(
-        eco.topHeisters().map((r) => r.userId),
+        eco.heist.topHeisters().map((r) => r.userId),
         ["a", "b"]
     );
 });

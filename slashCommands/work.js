@@ -33,7 +33,7 @@ module.exports = {
         }
 
         try {
-            const jail = economy.getJail(userId);
+            const jail = economy.heist.getJail(userId);
             if (jail) return interaction.reply({ content: jailNotice(jail), flags: EPHEMERAL });
 
             // Cooldown stocké en base : il survit aux redémarrages

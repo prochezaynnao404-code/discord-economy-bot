@@ -37,7 +37,7 @@ module.exports = {
         }
 
         try {
-            const jail = economy.getJail(userId);
+            const jail = economy.heist.getJail(userId);
             if (jail) return interaction.reply({ content: jailNotice(jail), flags: EPHEMERAL });
 
             // Le cooldown démarre dès la tentative : un échec compte aussi

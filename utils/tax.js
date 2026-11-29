@@ -121,7 +121,7 @@ function nextDueTime(now = Date.now(), schedule = SCHEDULE) {
 const LAST_RUN_KEY = "wealthTax.lastRun";
 
 async function runWealthTax(client, economy, now = Date.now()) {
-    const result = economy.collectWealthTax((wealth) => computeWealthTax(wealth).total, now);
+    const result = economy.tax.collectWealthTax((wealth) => computeWealthTax(wealth).total, now);
     economy.setSetting(LAST_RUN_KEY, String(now));
     console.log(`💸 Impôt sur la fortune : ${result.total} $ détruits, ${result.payers.length} contribuable(s)`);
 

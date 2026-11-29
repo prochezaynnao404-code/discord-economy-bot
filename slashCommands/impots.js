@@ -35,7 +35,7 @@ module.exports = {
             const user = economy.getUser(target.id);
             const wealth = user.money + user.bank;
             const { total, details } = computeWealthTax(wealth);
-            const summary = economy.getTaxSummary(target.id);
+            const summary = economy.tax.getTaxSummary(target.id);
 
             const lines = details
                 .filter((d) => d.rate > 0)
@@ -110,7 +110,7 @@ module.exports = {
         }
 
         if (sub === "historique") {
-            const runs = economy.recentTaxRuns(8);
+            const runs = economy.tax.recentTaxRuns(8);
             const text = runs.length
                 ? runs
                       .map((r) => `${ts(r.at, "D")} — **${money(r.total)}** détruits, ${r.payers} contribuable(s)`)
@@ -122,7 +122,9 @@ module.exports = {
                         .setTitle("🏛️ Historique des prélèvements")
                         .setColor("Grey")
                         .setDescription(text)
-                        .setFooter({ text: `Total détruit depuis le début : ${money(economy.totalTaxDestroyed())}` })
+                        .setFooter({
+                            text: `Total détruit depuis le début : ${money(economy.tax.totalTaxDestroyed())}`
+                        })
                 ]
             });
         }
