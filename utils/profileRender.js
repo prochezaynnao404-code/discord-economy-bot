@@ -1,7 +1,9 @@
 const fs = require("fs");
 const path = require("path");
 
-const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
+const { createCanvas, loadImage } = require("@napi-rs/canvas");
+
+const { FONT, plainText } = require("./fonts");
 
 /*
 ==================================================
@@ -11,10 +13,6 @@ CARTE DE PROFIL
 - Barre d'XP, 6 tuiles de statistiques, bandeau entreprise
 ==================================================
 */
-
-if (!GlobalFonts.has("Poppins")) {
-    GlobalFonts.registerFromPath(path.join(__dirname, "../assets/fonts/Poppins-Bold.ttf"), "Poppins");
-}
 
 const W = 1200;
 const H = 680;
@@ -70,7 +68,7 @@ function roundRect(ctx, x, y, w, h, r, fill, stroke) {
 }
 
 function text(ctx, value, x, y, { size = 24, color = "#ffffff", align = "left", max } = {}) {
-    ctx.font = `${size}px Poppins`;
+    ctx.font = FONT(size);
     ctx.fillStyle = color;
     ctx.textAlign = align;
     ctx.fillText(max ? fit(ctx, value, max) : value, x, y);
@@ -162,7 +160,7 @@ function drawLevelBadge(ctx, level, x, y, accent) {
 // Pastilles de badges ; renvoie la largeur utilisée
 function drawBadges(ctx, badges, x, y, maxWidth) {
     let cx = x;
-    ctx.font = "16px Poppins";
+    ctx.font = FONT(16);
     for (const b of badges) {
         const w = ctx.measureText(b.label).width + 40;
         if (cx + w - x > maxWidth) break;
@@ -239,7 +237,7 @@ function drawBusiness(ctx, business, icons, x, y, w, h, accent) {
         size: 13,
         color: business ? lighten(accent, 0.5) : "#7f8aa0"
     });
-    text(ctx, business ? business.name : "Aucune entreprise", x + 76, y + 58, {
+    text(ctx, business ? plainText(business.name) : "Aucune entreprise", x + 76, y + 58, {
         size: 24,
         color: business ? "#ffffff" : "#8b95a8",
         max: w * 0.45
@@ -260,6 +258,9 @@ async function renderProfile(data) {
     const icons = await getIcons();
     const avatar = data.avatarUrl ? await loadImage(data.avatarUrl).catch(() => null) : null;
     const accent = data.accent;
+    // Pseudos et nom d'entreprise écrits avec des lettres décoratives : ramenés à l'alphabet normal
+    const displayName = plainText(data.displayName) || plainText(data.username) || "?";
+    const username = plainText(data.username);
 
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext("2d");
@@ -269,16 +270,16 @@ async function renderProfile(data) {
     // ---------- En-tête ----------
     const ax = PAD + 92;
     const ay = 140;
-    drawAvatar(ctx, avatar, data.username, ax, ay, 82, accent);
+    drawAvatar(ctx, avatar, username, ax, ay, 82, accent);
     drawLevelBadge(ctx, data.level, ax + 62, ay + 62, accent);
 
     const nx = ax + 120;
-    const handle = data.displayName !== data.username ? `@${data.username}  ·  ` : "";
+    const handle = displayName !== username ? `@${username}  ·  ` : "";
     const since = `${handle}membre depuis ${data.memberDays} jour${data.memberDays > 1 ? "s" : ""}`;
 
     if (data.title) {
         // Avec titre : nom, titre (couleur de rareté, lumineux), puis la ligne d'infos
-        text(ctx, data.displayName, nx, 104, { size: 44, max: 560 });
+        text(ctx, displayName, nx, 104, { size: 44, max: 560 });
         ctx.save();
         ctx.shadowColor = rgba(data.title.color, 0.75);
         ctx.shadowBlur = 14;
@@ -287,7 +288,7 @@ async function renderProfile(data) {
         text(ctx, since, nx, 170, { size: 16, color: "#8b95a8", max: 560 });
         drawBadges(ctx, data.badges, nx, 184, 600);
     } else {
-        text(ctx, data.displayName, nx, 118, { size: 46, max: 560 });
+        text(ctx, displayName, nx, 118, { size: 46, max: 560 });
         text(ctx, since, nx, 154, { size: 18, color: "#8b95a8", max: 560 });
         drawBadges(ctx, data.badges, nx, 178, 600);
     }

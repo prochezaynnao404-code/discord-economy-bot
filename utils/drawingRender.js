@@ -2,6 +2,7 @@ const path = require("path");
 const { createCanvas, GlobalFonts } = require("@napi-rs/canvas");
 
 const { SIZE, PALETTE, COLUMNS } = require("./drawing");
+const { FONT, plainText } = require("./fonts");
 
 /*
 ==================================================
@@ -168,12 +169,12 @@ function renderArtwork(pixels, { title = "", author = "" } = {}) {
         const y = grid + (frame + mat) * 2;
         ctx.textAlign = "center";
         ctx.fillStyle = "#f4efe6";
-        ctx.font = "26px Poppins";
-        ctx.fillText(title.slice(0, 32), W / 2, y + 34);
+        ctx.font = FONT(26);
+        ctx.fillText(plainText(title).slice(0, 32), W / 2, y + 34);
         if (author) {
             ctx.fillStyle = "#a3acbd";
-            ctx.font = "18px Poppins";
-            ctx.fillText(author.slice(0, 40), W / 2, y + 60);
+            ctx.font = FONT(18);
+            ctx.fillText(plainText(author).slice(0, 40), W / 2, y + 60);
         }
     }
     return canvas.toBuffer("image/png");

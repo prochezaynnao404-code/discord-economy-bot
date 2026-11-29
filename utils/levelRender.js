@@ -1,4 +1,5 @@
 const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
+const { plainText } = require("./fonts");
 const { AttachmentBuilder } = require("discord.js");
 
 const { xpForLevel, formatBonus, levelColor, announceSettings } = require("./levels");
@@ -87,7 +88,8 @@ function progressBar(ctx, x, y, w, h, ratio, accent) {
 
 // ---------- Passage de niveau ----------
 
-async function levelUpCard({ name, avatarURL, level, previous }) {
+async function levelUpCard({ name: rawName, avatarURL, level, previous }) {
+    const name = plainText(rawName) || "?";
     const W = 900;
     const H = 260;
     const accent = levelColor(level);
@@ -136,7 +138,8 @@ async function levelUpCard({ name, avatarURL, level, previous }) {
 
 // ---------- Carte de rang ----------
 
-async function rankCard({ name, avatarURL, level, xp, rank, totalXp }) {
+async function rankCard({ name: rawName, avatarURL, level, xp, rank, totalXp }) {
+    const name = plainText(rawName) || "?";
     const W = 900;
     const H = 280;
     const accent = levelColor(level);

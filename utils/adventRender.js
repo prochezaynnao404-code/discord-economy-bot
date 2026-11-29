@@ -1,5 +1,6 @@
 const path = require("path");
 const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
+const { plainText } = require("./fonts");
 const { AttachmentBuilder } = require("discord.js");
 
 const { ADVENT, SPECIAL_DOORS } = require("./advent");
@@ -170,7 +171,7 @@ async function header(ctx, { year, user, subtitle }) {
         ctx.font = "40px Poppins";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText((user.name || "?").charAt(0).toUpperCase(), x, y + 3);
+        ctx.fillText((plainText(user.name) || "?").charAt(0).toUpperCase(), x, y + 3);
     }
     ctx.restore();
 
