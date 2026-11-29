@@ -116,41 +116,41 @@ test("devinettes : accents, pluriel, presque et indice", () => {
 test("galerie : limite d'œuvres, modification, j'aime et titres", () => {
     const eco = new Economy(":memory:");
     const pixels = "1".repeat(SIZE * SIZE);
-    const first = eco.saveDrawing("a", "Soleil", pixels, null, 1);
+    const first = eco.drawing.saveDrawing("a", "Soleil", pixels, null, 1);
     assert.strictEqual(first.status, "ok");
-    for (let i = 1; i < DRAWING.MAX_PER_USER; i++) eco.saveDrawing("a", `n${i}`, pixels, null, 1 + i);
-    assert.strictEqual(eco.saveDrawing("a", "trop", pixels).status, "full");
+    for (let i = 1; i < DRAWING.MAX_PER_USER; i++) eco.drawing.saveDrawing("a", `n${i}`, pixels, null, 1 + i);
+    assert.strictEqual(eco.drawing.saveDrawing("a", "trop", pixels).status, "full");
 
     // Modifier n'en crée pas une nouvelle ; impossible sur l'œuvre d'un autre
-    assert.strictEqual(eco.saveDrawing("a", "Soleil 2", pixels, first.id, 100).status, "ok");
-    assert.strictEqual(eco.getDrawing(first.id).name, "Soleil 2");
-    assert.strictEqual(eco.saveDrawing("b", "vol", pixels, first.id).status, "notfound");
+    assert.strictEqual(eco.drawing.saveDrawing("a", "Soleil 2", pixels, first.id, 100).status, "ok");
+    assert.strictEqual(eco.drawing.getDrawing(first.id).name, "Soleil 2");
+    assert.strictEqual(eco.drawing.saveDrawing("b", "vol", pixels, first.id).status, "notfound");
 
-    assert.strictEqual(eco.toggleLike(first.id, "a"), null); // sa propre œuvre
-    assert.deepStrictEqual(eco.toggleLike(first.id, "b"), { liked: true, likes: 1 });
-    assert.deepStrictEqual(eco.toggleLike(first.id, "c"), { liked: true, likes: 2 });
-    assert.deepStrictEqual(eco.toggleLike(first.id, "c"), { liked: false, likes: 1 });
-    assert.strictEqual(eco.likesReceived("a"), 1);
-    assert.strictEqual(eco.topArtists()[0].userId, "a");
+    assert.strictEqual(eco.drawing.toggleLike(first.id, "a"), null); // sa propre œuvre
+    assert.deepStrictEqual(eco.drawing.toggleLike(first.id, "b"), { liked: true, likes: 1 });
+    assert.deepStrictEqual(eco.drawing.toggleLike(first.id, "c"), { liked: true, likes: 2 });
+    assert.deepStrictEqual(eco.drawing.toggleLike(first.id, "c"), { liked: false, likes: 1 });
+    assert.strictEqual(eco.drawing.likesReceived("a"), 1);
+    assert.strictEqual(eco.drawing.topArtists()[0].userId, "a");
 
     assert.ok(syncTitles(eco, "a").some((t) => t.id === "artiste"));
 
-    assert.strictEqual(eco.deleteDrawing("b", first.id), false);
-    assert.ok(eco.deleteDrawing("a", first.id));
-    assert.strictEqual(eco.likesReceived("a"), 0); // j'aime supprimés avec l'œuvre
-    assert.strictEqual(eco.getDrawings("a").length, DRAWING.MAX_PER_USER - 1);
+    assert.strictEqual(eco.drawing.deleteDrawing("b", first.id), false);
+    assert.ok(eco.drawing.deleteDrawing("a", first.id));
+    assert.strictEqual(eco.drawing.likesReceived("a"), 0); // j'aime supprimés avec l'œuvre
+    assert.strictEqual(eco.drawing.getDrawings("a").length, DRAWING.MAX_PER_USER - 1);
 });
 
 test("parties : statistiques et meilleur score", () => {
     const eco = new Economy(":memory:");
-    eco.recordDrawGame(
+    eco.drawing.recordDrawGame(
         [
             { userId: "a", guesses: 2 },
             { userId: "b", guesses: 1 }
         ],
         300
     );
-    eco.recordDrawGame(
+    eco.drawing.recordDrawGame(
         [
             { userId: "a", guesses: 1 },
             { userId: "b", guesses: 0 }
@@ -161,5 +161,5 @@ test("parties : statistiques et meilleur score", () => {
     assert.strictEqual(a.drawGames, 2);
     assert.strictEqual(a.drawGuesses, 3);
     assert.strictEqual(a.drawBest, 300);
-    assert.strictEqual(eco.topDrawScores()[0].drawBest, 300);
+    assert.strictEqual(eco.drawing.topDrawScores()[0].drawBest, 300);
 });

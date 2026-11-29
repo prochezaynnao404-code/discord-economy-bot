@@ -229,7 +229,7 @@ async function runAtelier(open, economy, userId, drawing = null) {
             const asked = await askName(click, art.name);
             if (!asked) return;
             if (!asked.name) return asked.submit.update(view("❌ Nom invalide.")).catch(() => {});
-            const res = economy.saveDrawing(userId, asked.name, serialize(state), art.id);
+            const res = economy.drawing.saveDrawing(userId, asked.name, serialize(state), art.id);
             if (res.status === "full") {
                 return asked.submit
                     .update(
@@ -297,7 +297,7 @@ async function gallery(interaction, economy) {
     const viewer = interaction.user.id;
     if (target.bot) return interaction.reply({ content: "❌ Les bots ne dessinent pas.", flags: EPHEMERAL });
 
-    let list = economy.getDrawings(target.id);
+    let list = economy.drawing.getDrawings(target.id);
     if (!list.length) {
         return interaction.reply({
             content:
@@ -378,7 +378,7 @@ async function gallery(interaction, economy) {
         const d = list[index];
 
         if (action === "like") {
-            const r = economy.toggleLike(d.id, b.user.id);
+            const r = economy.drawing.toggleLike(d.id, b.user.id);
             if (!r)
                 return b
                     .reply({ content: "❌ Tu ne peux pas aimer ta propre œuvre.", flags: EPHEMERAL })
@@ -409,7 +409,7 @@ async function gallery(interaction, economy) {
                 async (payload) => (await b.reply(payload)).resource.message,
                 economy,
                 viewer,
-                economy.getDrawing(d.id)
+                economy.drawing.getDrawing(d.id)
             ).catch(() => {});
         }
         if (action === "delete") {
@@ -418,8 +418,8 @@ async function gallery(interaction, economy) {
                 return b.update(view()).catch(() => {});
             }
             confirmDelete = false;
-            economy.deleteDrawing(viewer, d.id);
-            list = economy.getDrawings(viewer);
+            economy.drawing.deleteDrawing(viewer, d.id);
+            list = economy.drawing.getDrawings(viewer);
             if (!list.length) {
                 collector.stop("empty");
                 return b
@@ -764,7 +764,7 @@ async function duel(interaction, economy) {
 async function finishDuel(interaction, economy, ctx) {
     const { players, score, history } = ctx;
     const records = players.map((p) => economy.getUser(p.id).drawBest);
-    economy.recordDrawGame(
+    economy.drawing.recordDrawGame(
         players.map((p) => ({ userId: p.id, guesses: ctx.guesses.get(p.id) || 0 })),
         score
     );
@@ -825,8 +825,8 @@ CLASSEMENT
 */
 
 async function ranking(interaction, economy) {
-    const artists = economy.topArtists(10);
-    const duos = economy.topDrawScores(10);
+    const artists = economy.drawing.topArtists(10);
+    const duos = economy.drawing.topDrawScores(10);
     const medal = (i) => MEDALS[i] || `**${i + 1}.**`;
     return interaction.reply({
         embeds: [

@@ -392,8 +392,8 @@ function titleContext(economy, userId) {
         heistsWon: user.heistsWon,
         heistLoot: user.heistLoot,
         jailCount: user.jailCount,
-        works: economy.getDrawings(userId).length,
-        likes: economy.likesReceived(userId),
+        works: economy.drawing.getDrawings(userId).length,
+        likes: economy.drawing.likesReceived(userId),
         drawGuesses: user.drawGuesses,
         drawBest: user.drawBest,
         adventBest: economy.adventBest(userId)
