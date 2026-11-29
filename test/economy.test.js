@@ -136,3 +136,34 @@ test("backup : crée une copie et garde les N plus récentes", async () => {
     assert.strictEqual(fs.readdirSync(backups).length, 2);
     eco.close();
 });
+
+test("retrait forcé : poche, banque, les deux, ou tout", () => {
+    const eco = new Economy(":memory:");
+    const reset = () => {
+        eco.db.prepare("UPDATE users SET money = 0, bank = 0 WHERE userId = 'u'").run();
+        eco.addMoney("u", 100);
+        eco.deposit("u", 60); // poche 40, banque 60
+    };
+    const balance = () => {
+        const u = eco.getUser("u");
+        return [u.money, u.bank];
+    };
+
+    reset();
+    assert.deepStrictEqual(eco.removeMoney("u", 30, "poche"), { pocket: 30, bank: 0 });
+    assert.deepStrictEqual(balance(), [10, 60]);
+    assert.deepStrictEqual(eco.removeMoney("u", 500, "poche"), { pocket: 10, bank: 0 }); // jamais négatif
+
+    reset();
+    assert.deepStrictEqual(eco.removeMoney("u", 50, "banque"), { pocket: 0, bank: 50 });
+    assert.deepStrictEqual(balance(), [40, 10]);
+
+    reset();
+    assert.deepStrictEqual(eco.removeMoney("u", 70, "tout"), { pocket: 40, bank: 30 });
+    assert.deepStrictEqual(balance(), [0, 30]);
+
+    reset();
+    assert.deepStrictEqual(eco.removeMoney("u", null, "tout"), { pocket: 40, bank: 60 });
+    assert.deepStrictEqual(balance(), [0, 0]);
+    assert.deepStrictEqual(eco.removeMoney("inconnu", null, "tout"), { pocket: 0, bank: 0 });
+});

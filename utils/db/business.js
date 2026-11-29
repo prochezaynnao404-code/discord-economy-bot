@@ -73,6 +73,19 @@ class BusinessRepo {
         return this.db.prepare("SELECT * FROM businesses WHERE ownerId = ?").get(ownerId) || null;
     }
 
+    // Suppression par le propriétaire du bot. Employés, robots, stats et primes partent avec (ON DELETE CASCADE).
+    // Renvoie ce qui a été supprimé, ou null si le joueur n'a pas d'entreprise.
+    deleteBusiness(ownerId) {
+        return this.db.transaction(() => {
+            const biz = this.getBusinessByOwner(ownerId);
+            if (!biz) return null;
+            const employees = this.getEmployees(biz.id).length;
+            const bots = Object.values(this.getBusinessBots(biz.id)).reduce((sum, n) => sum + n, 0);
+            this.db.prepare("DELETE FROM businesses WHERE id = ?").run(biz.id);
+            return { biz, employees, bots };
+        })();
+    }
+
     getBusiness(id) {
         return this.db.prepare("SELECT * FROM businesses WHERE id = ?").get(id) || null;
     }

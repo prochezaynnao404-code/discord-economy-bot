@@ -112,3 +112,25 @@ test("monthKey suit l'heure de Paris", () => {
     assert.strictEqual(monthKey(Date.UTC(2026, 9, 31, 23, 30)), "2026-11");
     assert.strictEqual(monthKey(Date.UTC(2026, 9, 31, 22, 30)), "2026-10");
 });
+
+test("suppression par le propriétaire : employés, robots et stats partent avec l'entreprise", () => {
+    const now = 1_000_000;
+    const { eco, biz } = setup(now);
+    eco.business.hire(biz.id, "w1", now);
+    eco.business.buyBot("boss", "basique", now);
+    eco.business.recordEmployeeWork("w1", 500, now);
+    eco.business.awardEmployeesOfMonth(monthKey(now), employeeOfMonthPrize);
+
+    assert.deepStrictEqual(
+        { ...eco.business.deleteBusiness("boss"), biz: undefined },
+        { biz: undefined, employees: 1, bots: 1 }
+    );
+    assert.strictEqual(eco.business.getBusinessByOwner("boss"), null);
+    assert.strictEqual(eco.business.getEmployment("w1"), null); // l'employé est libre
+    for (const table of ["employees", "business_bots", "employee_month_stats", "employee_awards"]) {
+        assert.strictEqual(eco.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
+    }
+    assert.strictEqual(eco.business.deleteBusiness("boss"), null);
+    // Le patron peut en recréer une
+    assert.strictEqual(eco.business.createBusiness("boss", "Corp 2", 1000, now), "ok");
+});

@@ -185,6 +185,22 @@ class Economy {
         })();
     }
 
+    // Retrait forcé (commande du propriétaire) : from = "poche" | "banque" | "tout" (poche puis banque).
+    // amount = null : tout l'argent du ou des comptes visés. Renvoie { pocket, bank } effectivement retirés.
+    removeMoney(userId, amount, from = "poche") {
+        return this.db.transaction(() => {
+            const user = this.getUser(userId);
+            let left = amount ?? Infinity;
+            const pocket = from === "banque" ? 0 : Math.min(user.money, left);
+            left -= pocket;
+            const bank = from === "poche" ? 0 : Math.min(user.bank, left);
+            this.db
+                .prepare("UPDATE users SET money = money - ?, bank = bank - ? WHERE userId = ?")
+                .run(pocket, bank, userId);
+            return { pocket, bank };
+        })();
+    }
+
     transfer(fromId, toId, amount) {
         return this.db.transaction(() => {
             if (!this.takeMoney(fromId, amount)) return false;
