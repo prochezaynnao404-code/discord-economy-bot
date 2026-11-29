@@ -27,12 +27,14 @@ const {
     serialize,
     isBlank,
     applyAction,
+    replacePixels,
     checkGuess,
     wordHint,
     letterIndexes,
     roundPoints
 } = require("../utils/drawing");
 const { renderEditor, renderArtwork } = require("../utils/drawingRender");
+const { openSession, closeSession, webDrawingEnabled } = require("../utils/drawSessions");
 const { syncTitles, newTitlesText } = require("../utils/titles");
 
 const NO_PINGS = { parse: [] };
@@ -204,12 +206,58 @@ async function askName(click, current) {
     return { name, submit };
 }
 
-// open(payload) envoie le message de l'atelier (éphémère) et renvoie le message
-async function runAtelier(open, economy, userId, drawing = null) {
+// Bouton vers la page de dessin à la souris ou au doigt
+const handButton = (session) =>
+    new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(session.url).setEmoji("🖌️").setLabel("Dessiner à la main");
+
+// Appelle fn au plus une fois toutes les `ms` ; un appel pendant l'attente n'est pas perdu
+function throttle(fn, ms) {
+    let timer = null;
+    let last = 0;
+    return () => {
+        if (timer) return;
+        timer = setTimeout(
+            () => {
+                timer = null;
+                last = Date.now();
+                fn();
+            },
+            Math.max(0, ms - (Date.now() - last))
+        );
+    };
+}
+
+// opener : interaction qui ouvre l'atelier (message éphémère)
+async function runAtelier(opener, economy, userId, drawing = null) {
     const state = createCanvasState(drawing?.pixels);
     const art = { id: drawing?.id ?? null, name: drawing?.name ?? null, dirty: false, confirmClose: false };
+    // Dernière interaction sur le message : sert à le mettre à jour quand le dessin vient de la page web
+    let lastInteraction = opener;
+    let collector = null;
+
+    const refreshDiscord = throttle(
+        () => lastInteraction.editReply(view("🖌️ Dessin reçu de la page web.")).catch(() => {}),
+        1500
+    );
+    const web = webDrawingEnabled()
+        ? openSession({
+              userId,
+              title: `🎨 Atelier — ${art.name || "Sans titre"}`,
+              subtitle: "Enregistre ton œuvre depuis Discord avec 💾",
+              pixels: () => serialize(state),
+              ttl: 10 * 60 * 1000,
+              onChange: (pixels) => {
+                  if (!replacePixels(state, pixels)) return;
+                  art.dirty = true;
+                  art.confirmClose = false;
+                  collector?.resetTimer();
+                  refreshDiscord();
+              }
+          })
+        : null;
 
     const extra = () => [
+        ...(web ? [handButton(web)] : []),
         new ButtonBuilder()
             .setCustomId("atelier:save")
             .setEmoji("💾")
@@ -230,30 +278,39 @@ async function runAtelier(open, economy, userId, drawing = null) {
             extra: extra()
         });
 
-    const message = await open({
+    const hand = web ? "\n🖌️ **Dessiner à la main** ouvre une vraie toile (souris ou doigt)." : "";
+    const res = await opener.reply({
         ...view(
-            drawing
+            (drawing
                 ? "Tu modifies ton œuvre. Pense à 💾 enregistrer."
-                : "Choisis une **ligne**, puis coche ses **cases** à colorier. Les **outils** tracent aussi traits, rectangles et cercles."
+                : "Choisis une **ligne**, puis coche ses **cases** à colorier. Les **outils** tracent aussi traits, rectangles et cercles.") +
+                hand
         ),
         flags: EPHEMERAL,
         withResponse: true
     });
+    const message = res.resource.message;
 
-    const collector = message.createMessageComponentCollector({ idle: 10 * 60 * 1000 });
+    collector = message.createMessageComponentCollector({ idle: 10 * 60 * 1000 });
+    collector.on("end", () => closeSession(web));
     collector.on("collect", async (click) => {
         if (click.user.id !== userId) return;
         const before = serialize(state);
         if (handleEditorClick(state, click, "atelier")) {
             if (serialize(state) !== before) art.dirty = true;
             art.confirmClose = false;
+            lastInteraction = click;
             return click.update(view()).catch(() => {});
         }
 
         if (click.customId === "atelier:save") {
-            if (isBlank(state)) return click.update(view("❌ Ta toile est vide.")).catch(() => {});
+            if (isBlank(state)) {
+                lastInteraction = click;
+                return click.update(view("❌ Ta toile est vide.")).catch(() => {});
+            }
             const asked = await askName(click, art.name);
             if (!asked) return;
+            lastInteraction = asked.submit;
             if (!asked.name) return asked.submit.update(view("❌ Nom invalide.")).catch(() => {});
             const res = economy.drawing.saveDrawing(userId, asked.name, serialize(state), art.id);
             if (res.status === "full") {
@@ -282,6 +339,7 @@ async function runAtelier(open, economy, userId, drawing = null) {
         }
 
         if (click.customId === "atelier:close") {
+            lastInteraction = click;
             if (art.dirty && !art.confirmClose) {
                 art.confirmClose = true;
                 return click
@@ -431,12 +489,7 @@ async function gallery(interaction, economy) {
 
         if (action === "edit") {
             confirmDelete = false;
-            return runAtelier(
-                async (payload) => (await b.reply(payload)).resource.message,
-                economy,
-                viewer,
-                economy.drawing.getDrawing(d.id)
-            ).catch(() => {});
+            return runAtelier(b, economy, viewer, economy.drawing.getDrawing(d.id)).catch(() => {});
         }
         if (action === "delete") {
             if (!confirmDelete) {
@@ -540,6 +593,22 @@ async function playRound(ctx, r) {
     const endsAt = startedAt + DUEL.ROUND_TIME;
     let finished = false;
     let editorOpener = null;
+    let web = null; // page de dessin à la main du dessinateur
+
+    // Pinceau privé : le mot n'est visible que par le dessinateur
+    const editorView = () =>
+        editorPayload(state, {
+            prefix: "pinceau",
+            title: `🤫 Ton mot : ${entry.word.toUpperCase()}`,
+            text:
+                `${entry.category} · fais-le deviner à ${guesser.username} ! (pas de lettres ni de chiffres 😉)` +
+                (web ? "\n🖌️ **Dessiner à la main** : souris ou doigt, l'image publique suit tes traits." : ""),
+            color: "Green",
+            extra: web ? [handButton(web)] : []
+        });
+    const refreshEditor = throttle(() => {
+        if (!finished) editorOpener?.editReply(editorView()).catch(() => {});
+    }, 1500);
 
     const header = `🎨 Dessine et devine — Manche ${r + 1}/${DUEL.ROUNDS}`;
     const publicView = () => ({
@@ -642,15 +711,22 @@ async function playRound(ctx, r) {
             }
             if (b.customId !== "duel:open") return;
 
-            // Pinceau privé : le mot n'est visible que par le dessinateur
-            const view = () =>
-                editorPayload(state, {
-                    prefix: "pinceau",
+            // Page de dessin à la main, une seule par manche ; l'image publique suit les traits
+            if (!web && webDrawingEnabled()) {
+                web = openSession({
+                    userId: drawer.id,
                     title: `🤫 Ton mot : ${entry.word.toUpperCase()}`,
-                    text: `${entry.category} · fais-le deviner à ${guesser.username} ! (pas de lettres ni de chiffres 😉)`,
-                    color: "Green"
+                    subtitle: `${entry.category} · fais-le deviner à ${guesser.username} ! (pas de lettres ni de chiffres)`,
+                    pixels: () => serialize(state),
+                    ttl: Math.max(1000, endsAt - Date.now()),
+                    onChange: (pixels) => {
+                        if (finished || !replacePixels(state, pixels)) return;
+                        refresh();
+                        refreshEditor();
+                    }
                 });
-            const res = await b.reply({ ...view(), flags: EPHEMERAL, withResponse: true }).catch(() => null);
+            }
+            const res = await b.reply({ ...editorView(), flags: EPHEMERAL, withResponse: true }).catch(() => null);
             if (!res) return;
             editorOpener = b;
             const editor = res.resource.message.createMessageComponentCollector({
@@ -660,7 +736,7 @@ async function playRound(ctx, r) {
             if (finished) editor.stop();
             editor.on("collect", (click) => {
                 if (finished || !handleEditorClick(state, click, "pinceau")) return click.deferUpdate().catch(() => {});
-                click.update(view()).catch(() => {});
+                click.update(editorView()).catch(() => {});
                 refresh();
             });
         });
@@ -682,6 +758,7 @@ async function playRound(ctx, r) {
         });
     });
 
+    closeSession(web);
     if (editorOpener) {
         editorOpener
             .editReply({ content: "⏹️ Manche terminée.", embeds: [], files: [], attachments: [], components: [] })
@@ -912,10 +989,6 @@ module.exports = {
         if (sub === "galerie") return gallery(interaction, economy);
         if (sub === "duo") return duel(interaction, economy);
         if (sub === "classement") return ranking(interaction, economy);
-        return runAtelier(
-            async (payload) => (await interaction.reply(payload)).resource.message,
-            economy,
-            interaction.user.id
-        );
+        return runAtelier(interaction, economy, interaction.user.id);
     }
 };

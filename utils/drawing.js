@@ -202,6 +202,15 @@ function usePoint(state, point) {
     return true;
 }
 
+// Dessin complet reçu de la page web : une étape d'annulation, comme un trait
+function replacePixels(state, text) {
+    if (!isValidPixels(text) || text === serialize(state)) return false;
+    snapshot(state);
+    state.pixels = Array.from(text, (c) => parseInt(c, 16));
+    state.anchor = null;
+    return true;
+}
+
 function clear(state) {
     state.anchor = null;
     if (isBlank(state)) return false;
@@ -454,6 +463,7 @@ module.exports = {
     serialize,
     isBlank,
     applyAction,
+    replacePixels,
     normalize,
     checkGuess,
     wordHint,

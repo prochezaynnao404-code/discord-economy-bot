@@ -14,6 +14,7 @@ const { startEmployeeOfMonth } = require("./utils/business");
 const { applyBonus } = require("./utils/levels");
 const { announceLevelUp } = require("./utils/levelRender");
 const { setBrand } = require("./utils/theme");
+const { mountDrawRoutes } = require("./web/drawRoutes");
 
 const ECO = config.ECONOMY;
 
@@ -25,6 +26,8 @@ console.log("🚀 Démarrage du bot...");
 
 const app = express();
 app.get("/", (req, res) => res.status(200).send("Bot Discord OK"));
+// Page de dessin à la main (/dessin/<lien>), ouverte depuis /dessin
+mountDrawRoutes(app);
 const PORT = process.env.PORT || 10000;
 app.listen(PORT, "0.0.0.0", () => console.log(`🌐 Serveur web sur le port ${PORT}`));
 

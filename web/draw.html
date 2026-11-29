@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="fr">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+        <meta name="robots" content="noindex" />
+        <meta name="theme-color" content="#1e1f24" />
+        <title>Atelier de dessin</title>
+        <style>
+            :root {
+                --bg: #1e1f24;
+                --panel: #2a2b31;
+                --panel-2: #33343b;
+                --text: #f4efe6;
+                --muted: #a3acbd;
+                --accent: #5865f2;
+                --ok: #43b581;
+                --warn: #f7c948;
+                --err: #e5484d;
+                --radius: 14px;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            html,
+            body {
+                margin: 0;
+                background: var(--bg);
+                color: var(--text);
+            }
+            body {
+                font:
+                    15px/1.4 system-ui,
+                    -apple-system,
+                    "Segoe UI",
+                    Roboto,
+                    sans-serif;
+                min-height: 100dvh;
+                display: flex;
+                justify-content: center;
+                -webkit-tap-highlight-color: transparent;
+            }
+            main {
+                width: 100%;
+                max-width: 620px;
+                padding: 12px 12px 24px;
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+            header {
+                display: flex;
+                align-items: flex-start;
+                justify-content: space-between;
+                gap: 10px;
+            }
+            h1 {
+                font-size: 18px;
+                margin: 0;
+                overflow-wrap: anywhere;
+            }
+            .sub {
+                color: var(--muted);
+                font-size: 13px;
+                margin-top: 2px;
+            }
+            .status {
+                flex: none;
+                font-size: 12px;
+                font-weight: 600;
+                padding: 5px 10px;
+                border-radius: 999px;
+                background: var(--panel);
+                color: var(--muted);
+                white-space: nowrap;
+            }
+            .status.ok {
+                color: var(--ok);
+            }
+            .status.busy {
+                color: var(--warn);
+            }
+            .status.err {
+                color: var(--err);
+            }
+
+            .board {
+                position: relative;
+                width: 100%;
+                aspect-ratio: 1;
+                border-radius: var(--radius);
+                overflow: hidden;
+                background: #fff;
+                box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+            }
+            canvas {
+                display: block;
+                width: 100%;
+                height: 100%;
+                touch-action: none;
+                cursor: crosshair;
+            }
+
+            .bar {
+                display: flex;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+            .group {
+                display: flex;
+                gap: 6px;
+                background: var(--panel);
+                padding: 6px;
+                border-radius: var(--radius);
+            }
+            button {
+                font: inherit;
+                color: var(--text);
+                background: var(--panel-2);
+                border: 0;
+                border-radius: 10px;
+                min-width: 44px;
+                height: 44px;
+                padding: 0 12px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
+                cursor: pointer;
+                user-select: none;
+            }
+            button:hover {
+                filter: brightness(1.15);
+            }
+            button:active {
+                transform: translateY(1px);
+            }
+            button[aria-pressed="true"] {
+                background: var(--accent);
+            }
+            button:disabled {
+                opacity: 0.4;
+                cursor: default;
+                filter: none;
+                transform: none;
+            }
+            .icon {
+                font-size: 20px;
+                line-height: 1;
+            }
+            .label {
+                font-size: 13px;
+            }
+
+            .palette {
+                display: grid;
+                grid-template-columns: repeat(8, 1fr);
+                gap: 6px;
+                background: var(--panel);
+                padding: 8px;
+                border-radius: var(--radius);
+            }
+            .swatch {
+                aspect-ratio: 1;
+                min-width: 0;
+                height: auto;
+                padding: 0;
+                border-radius: 10px;
+                border: 2px solid rgba(255, 255, 255, 0.12);
+            }
+            .swatch[aria-pressed="true"] {
+                outline: 3px solid var(--warn);
+                outline-offset: 2px;
+                background: inherit;
+            }
+
+            .done {
+                width: 100%;
+                height: 52px;
+                background: var(--ok);
+                font-weight: 700;
+                font-size: 16px;
+            }
+            .hint {
+                color: var(--muted);
+                font-size: 12px;
+                text-align: center;
+            }
+            .overlay {
+                position: fixed;
+                inset: 0;
+                background: rgba(15, 16, 20, 0.88);
+                display: none;
+                align-items: center;
+                justify-content: center;
+                padding: 24px;
+                text-align: center;
+                z-index: 10;
+            }
+            .overlay.show {
+                display: flex;
+            }
+            .overlay div {
+                max-width: 360px;
+            }
+            .overlay h2 {
+                margin: 0 0 8px;
+                font-size: 22px;
+            }
+            .overlay p {
+                color: var(--muted);
+                margin: 0 0 16px;
+            }
+            @media (min-width: 700px) {
+                main {
+                    padding-top: 24px;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <header>
+                <div>
+                    <h1 id="title">Chargement…</h1>
+                    <div class="sub" id="subtitle"></div>
+                </div>
+                <span class="status" id="status">…</span>
+            </header>
+
+            <div class="board"><canvas id="canvas" aria-label="Toile de dessin, 16 cases sur 16"></canvas></div>
+
+            <div class="palette" id="palette" role="group" aria-label="Couleurs"></div>
+
+            <div class="bar">
+                <div class="group" role="group" aria-label="Outils">
+                    <button data-tool="pen" title="Crayon (B)" aria-pressed="true"><span class="icon">✏️</span></button>
+                    <button data-tool="eraser" title="Gomme (E)"><span class="icon">🧽</span></button>
+                    <button data-tool="fill" title="Remplir (F)"><span class="icon">🪣</span></button>
+                    <button data-tool="picker" title="Pipette : prendre une couleur (I)">
+                        <span class="icon">💧</span>
+                    </button>
+                </div>
+                <div class="group" role="group" aria-label="Taille du pinceau">
+                    <button data-size="1" title="Taille 1" aria-pressed="true"><span class="label">1</span></button>
+                    <button data-size="2" title="Taille 2"><span class="label">2</span></button>
+                    <button data-size="3" title="Taille 3"><span class="label">3</span></button>
+                </div>
+                <div class="group" role="group" aria-label="Historique">
+                    <button id="undo" title="Annuler (Ctrl+Z)" disabled><span class="icon">↩️</span></button>
+                    <button id="redo" title="Rétablir (Ctrl+Y)" disabled><span class="icon">↪️</span></button>
+                    <button id="grid" title="Afficher la grille (G)" aria-pressed="true">
+                        <span class="icon">#️⃣</span>
+                    </button>
+                    <button id="clear" title="Tout effacer"><span class="icon">🗑️</span></button>
+                </div>
+            </div>
+
+            <button class="done" id="done">✅ Terminé — retour sur Discord</button>
+            <div class="hint">Ton dessin apparaît dans Discord au fur et à mesure.</div>
+        </main>
+
+        <div class="overlay" id="overlay" role="alertdialog" aria-live="assertive">
+            <div>
+                <h2 id="overlay-title"></h2>
+                <p id="overlay-text"></p>
+                <button id="overlay-btn" hidden>Continuer à dessiner</button>
+            </div>
+        </div>
+
+        <script>
+            (() => {
+                "use strict";
+                const token = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
+                const api = `/api/dessin/${encodeURIComponent(token)}`;
+                const $ = (id) => document.getElementById(id);
+                const canvas = $("canvas");
+                const ctx = canvas.getContext("2d");
+
+                let SIZE = 16;
+                let palette = [];
+                let pixels = []; // index de couleur par case
+                let color = 1; // noir par défaut
+                let tool = "pen";
+                let brush = 1;
+                let showGrid = true;
+                const undoStack = [];
+                const redoStack = [];
+                let drawing = false;
+                let strokeStart = null; // pixels avant le trait
+                let lastCell = null;
+                let hover = null;
+                let pending = false; // modifications pas encore envoyées
+                let sending = false;
+                let lastSent = "";
+                let expired = false;
+
+                const serialize = (p = pixels) => p.map((c) => c.toString(16)).join("");
+                const parse = (text) => Array.from(text, (ch) => parseInt(ch, 16));
+
+                // ---------- Affichage ----------
+                function resize() {
+                    const ratio = window.devicePixelRatio || 1;
+                    const size = canvas.clientWidth;
+                    canvas.width = Math.round(size * ratio);
+                    canvas.height = Math.round(size * ratio);
+                    render();
+                }
+
+                function render() {
+                    const W = canvas.width;
+                    const cell = W / SIZE;
+                    ctx.clearRect(0, 0, W, W);
+                    for (let y = 0; y < SIZE; y++) {
+                        for (let x = 0; x < SIZE; x++) {
+                            ctx.fillStyle = palette[pixels[y * SIZE + x]]?.hex || "#fff";
+                            ctx.fillRect(Math.floor(x * cell), Math.floor(y * cell), Math.ceil(cell), Math.ceil(cell));
+                        }
+                    }
+                    if (showGrid) {
+                        ctx.lineWidth = Math.max(1, W / 600);
+                        for (let i = 1; i < SIZE; i++) {
+                            const p = Math.round(i * cell) + 0.5;
+                            ctx.strokeStyle = i % 4 === 0 ? "rgba(0,0,0,.22)" : "rgba(0,0,0,.09)";
+                            ctx.beginPath();
+                            ctx.moveTo(p, 0);
+                            ctx.lineTo(p, W);
+                            ctx.moveTo(0, p);
+                            ctx.lineTo(W, p);
+                            ctx.stroke();
+                        }
+                    }
+                    // Aperçu du pinceau sous la souris
+                    if (hover && !drawing && (tool === "pen" || tool === "eraser")) {
+                        ctx.lineWidth = Math.max(2, W / 250);
+                        ctx.strokeStyle = "rgba(88,101,242,.9)";
+                        for (const [x, y] of brushCells(hover.x, hover.y))
+                            ctx.strokeRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
+                    }
+                }
+
+                // ---------- Outils ----------
+                function brushCells(cx, cy) {
+                    const out = [];
+                    const start = -Math.floor((brush - 1) / 2);
+                    for (let dy = 0; dy < brush; dy++) {
+                        for (let dx = 0; dx < brush; dx++) {
+                            const x = cx + start + dx,
+                                y = cy + start + dy;
+                            if (x >= 0 && y >= 0 && x < SIZE && y < SIZE) out.push([x, y]);
+                        }
+                    }
+                    return out;
+                }
+
+                function stamp(cx, cy) {
+                    const c = tool === "eraser" ? 0 : color;
+                    for (const [x, y] of brushCells(cx, cy)) pixels[y * SIZE + x] = c;
+                }
+
+                // Toutes les cases entre deux points (un trait rapide ne saute pas de case)
+                function line(a, b, fn) {
+                    let { x, y } = a;
+                    const dx = Math.abs(b.x - x),
+                        dy = -Math.abs(b.y - y);
+                    const sx = x < b.x ? 1 : -1,
+                        sy = y < b.y ? 1 : -1;
+                    let err = dx + dy;
+                    for (;;) {
+                        fn(x, y);
+                        if (x === b.x && y === b.y) return;
+                        const e2 = 2 * err;
+                        if (e2 >= dy) {
+                            err += dy;
+                            x += sx;
+                        }
+                        if (e2 <= dx) {
+                            err += dx;
+                            y += sy;
+                        }
+                    }
+                }
+
+                function fillAt(x, y) {
+                    const target = pixels[y * SIZE + x];
+                    if (target === color) return;
+                    const stack = [[x, y]];
+                    while (stack.length) {
+                        const [cx, cy] = stack.pop();
+                        if (cx < 0 || cy < 0 || cx >= SIZE || cy >= SIZE) continue;
+                        const i = cy * SIZE + cx;
+                        if (pixels[i] !== target) continue;
+                        pixels[i] = color;
+                        stack.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+                    }
+                }
+
+                function cellFromEvent(e) {
+                    const r = canvas.getBoundingClientRect();
+                    const x = Math.floor(((e.clientX - r.left) / r.width) * SIZE);
+                    const y = Math.floor(((e.clientY - r.top) / r.height) * SIZE);
+                    return { x: Math.max(0, Math.min(SIZE - 1, x)), y: Math.max(0, Math.min(SIZE - 1, y)) };
+                }
+
+                // ---------- Historique ----------
+                function commit(before) {
+                    if (before === serialize()) return;
+                    undoStack.push(before);
+                    if (undoStack.length > 50) undoStack.shift();
+                    redoStack.length = 0;
+                    changed();
+                }
+
+                function changed() {
+                    pending = true;
+                    $("undo").disabled = undoStack.length === 0;
+                    $("redo").disabled = redoStack.length === 0;
+                    render();
+                    scheduleSend();
+                }
+
+                function undo() {
+                    if (!undoStack.length) return;
+                    redoStack.push(serialize());
+                    pixels = parse(undoStack.pop());
+                    changed();
+                }
+
+                function redo() {
+                    if (!redoStack.length) return;
+                    undoStack.push(serialize());
+                    pixels = parse(redoStack.pop());
+                    changed();
+                }
+
+                // ---------- Souris et doigt ----------
+                canvas.addEventListener("pointerdown", (e) => {
+                    if (expired || e.button > 0) return;
+                    e.preventDefault();
+                    const cell = cellFromEvent(e);
+                    if (tool === "picker") {
+                        selectColor(pixels[cell.y * SIZE + cell.x]);
+                        selectTool(color === 0 ? "eraser" : "pen");
+                        return;
+                    }
+                    if (tool === "fill") {
+                        const before = serialize();
+                        fillAt(cell.x, cell.y);
+                        commit(before);
+                        return;
+                    }
+                    canvas.setPointerCapture(e.pointerId);
+                    drawing = true;
+                    strokeStart = serialize();
+                    lastCell = cell;
+                    stamp(cell.x, cell.y);
+                    render();
+                    scheduleSend();
+                });
+
+                canvas.addEventListener("pointermove", (e) => {
+                    const cell = cellFromEvent(e);
+                    if (!drawing) {
+                        if (e.pointerType === "mouse") {
+                            hover = cell;
+                            render();
+                        }
+                        return;
+                    }
+                    e.preventDefault();
+                    // Événements regroupés par le navigateur : on suit tout le trajet
+                    const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+                    for (const ev of events.length ? events : [e]) {
+                        const c = cellFromEvent(ev);
+                        if (c.x === lastCell.x && c.y === lastCell.y) continue;
+                        line(lastCell, c, (x, y) => stamp(x, y));
+                        lastCell = c;
+                    }
+                    render();
+                    pending = true;
+                    scheduleSend();
+                });
+
+                function endStroke() {
+                    if (!drawing) return;
+                    drawing = false;
+                    const before = strokeStart;
+                    strokeStart = null;
+                    commit(before);
+                }
+                canvas.addEventListener("pointerup", endStroke);
+                canvas.addEventListener("pointercancel", endStroke);
+                canvas.addEventListener("pointerleave", () => {
+                    hover = null;
+                    if (!drawing) render();
+                });
+
+                // ---------- Barre d'outils ----------
+                function selectTool(t) {
+                    tool = t;
+                    document
+                        .querySelectorAll("[data-tool]")
+                        .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === t)));
+                }
+                function selectColor(c) {
+                    color = c;
+                    document
+                        .querySelectorAll(".swatch")
+                        .forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.color) === c)));
+                }
+                function selectSize(s) {
+                    brush = s;
+                    document
+                        .querySelectorAll("[data-size]")
+                        .forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.size) === s)));
+                }
+
+                document
+                    .querySelectorAll("[data-tool]")
+                    .forEach((b) => b.addEventListener("click", () => selectTool(b.dataset.tool)));
+                document
+                    .querySelectorAll("[data-size]")
+                    .forEach((b) => b.addEventListener("click", () => selectSize(Number(b.dataset.size))));
+                $("undo").addEventListener("click", undo);
+                $("redo").addEventListener("click", redo);
+                $("grid").addEventListener("click", () => {
+                    showGrid = !showGrid;
+                    $("grid").setAttribute("aria-pressed", String(showGrid));
+                    render();
+                });
+                $("clear").addEventListener("click", () => {
+                    if (pixels.every((p) => p === 0) || !confirm("Tout effacer ?")) return;
+                    const before = serialize();
+                    pixels.fill(0);
+                    commit(before);
+                });
+                $("done").addEventListener("click", async () => {
+                    $("done").disabled = true;
+                    await send(true);
+                    // Attendre la fin d'un envoi déjà en cours (5 s au plus)
+                    for (let i = 0; i < 50 && (sending || pending) && !expired; i++)
+                        await new Promise((r) => setTimeout(r, 100));
+                    $("done").disabled = false;
+                    if (expired) return;
+                    if (pending)
+                        return overlay(
+                            "📡 Pas encore envoyé",
+                            "La connexion est lente : réessaie dans un instant.",
+                            true
+                        );
+                    overlay(
+                        "✅ C'est envoyé !",
+                        "Ton dessin est dans Discord. Tu peux fermer cette page et y retourner.",
+                        true
+                    );
+                });
+                $("overlay-btn").addEventListener("click", () => $("overlay").classList.remove("show"));
+
+                window.addEventListener("keydown", (e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+                        e.preventDefault();
+                        e.shiftKey ? redo() : undo();
+                        return;
+                    }
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+                        e.preventDefault();
+                        redo();
+                        return;
+                    }
+                    if (e.ctrlKey || e.metaKey || e.altKey) return;
+                    const keys = { b: "pen", e: "eraser", f: "fill", i: "picker" };
+                    if (keys[e.key.toLowerCase()]) selectTool(keys[e.key.toLowerCase()]);
+                    if (["1", "2", "3"].includes(e.key)) selectSize(Number(e.key));
+                    if (e.key.toLowerCase() === "g") $("grid").click();
+                });
+
+                function buildPalette() {
+                    const box = $("palette");
+                    box.innerHTML = "";
+                    palette.forEach((c, i) => {
+                        const b = document.createElement("button");
+                        b.className = "swatch";
+                        b.style.background = c.hex;
+                        b.dataset.color = String(i);
+                        b.title = i === 0 ? `${c.name} (gomme)` : c.name;
+                        b.setAttribute("aria-label", b.title);
+                        b.addEventListener("click", () => {
+                            selectColor(i);
+                            if (tool === "eraser" || tool === "picker") selectTool("pen");
+                        });
+                        box.appendChild(b);
+                    });
+                    selectColor(color);
+                }
+
+                // ---------- Synchronisation avec le bot ----------
+                function setStatus(text, kind = "") {
+                    const s = $("status");
+                    s.textContent = text;
+                    s.className = `status ${kind}`;
+                }
+
+                let sendTimer = null;
+                function scheduleSend() {
+                    if (sendTimer) return;
+                    // Pendant un trait : un envoi toutes les 0,8 s au plus ; à la fin du trait : tout de suite
+                    sendTimer = setTimeout(
+                        () => {
+                            sendTimer = null;
+                            send();
+                        },
+                        drawing ? 800 : 150
+                    );
+                }
+
+                async function send(force = false) {
+                    if (expired) return;
+                    const body = serialize();
+                    if (!force && body === lastSent) {
+                        pending = false;
+                        setStatus("Synchronisé ✓", "ok");
+                        return;
+                    }
+                    if (sending) {
+                        scheduleSend();
+                        return;
+                    }
+                    sending = true;
+                    setStatus("Envoi…", "busy");
+                    try {
+                        const res = await fetch(api, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ pixels: body })
+                        });
+                        if (res.status === 404) return expire();
+                        if (!res.ok) throw new Error(String(res.status));
+                        lastSent = body;
+                        if (serialize() === body) pending = false;
+                        setStatus(pending ? "Envoi…" : "Synchronisé ✓", pending ? "busy" : "ok");
+                    } catch {
+                        setStatus("Hors ligne, nouvel essai…", "err");
+                        setTimeout(scheduleSend, 2000);
+                    } finally {
+                        sending = false;
+                        if (pending && !expired) scheduleSend();
+                    }
+                }
+
+                // Si le dessin change côté Discord (menus), la page suit quand on ne dessine pas
+                async function poll() {
+                    if (expired || drawing || pending || sending || document.hidden) return;
+                    try {
+                        const res = await fetch(api, { cache: "no-store" });
+                        if (res.status === 404) return expire();
+                        const data = await res.json();
+                        if (data.pixels !== lastSent && data.pixels !== serialize() && !drawing && !pending) {
+                            pixels = parse(data.pixels);
+                            lastSent = data.pixels;
+                            render();
+                        }
+                    } catch {
+                        /* réessai au prochain tour */
+                    }
+                }
+
+                function overlay(title, text, canContinue) {
+                    $("overlay-title").textContent = title;
+                    $("overlay-text").textContent = text;
+                    $("overlay-btn").hidden = !canContinue;
+                    $("overlay").classList.add("show");
+                }
+
+                function expire() {
+                    expired = true;
+                    setStatus("Lien expiré", "err");
+                    overlay(
+                        "⌛ Lien expiré",
+                        "Cette séance de dessin est terminée. Rouvre le dessin depuis Discord pour avoir un nouveau lien.",
+                        false
+                    );
+                }
+
+                async function start() {
+                    try {
+                        const res = await fetch(api, { cache: "no-store" });
+                        if (!res.ok) return expire();
+                        const data = await res.json();
+                        SIZE = data.size;
+                        palette = data.palette;
+                        pixels = parse(data.pixels);
+                        lastSent = data.pixels;
+                        $("title").textContent = data.title;
+                        $("subtitle").textContent = data.subtitle || "";
+                        document.title = data.title;
+                        buildPalette();
+                        resize();
+                        setStatus("Synchronisé ✓", "ok");
+                        setInterval(poll, 4000);
+                    } catch {
+                        setStatus("Hors ligne", "err");
+                        overlay("📡 Connexion impossible", "Le bot ne répond pas. Réessaie dans un instant.", false);
+                    }
+                }
+
+                window.addEventListener("resize", resize);
+                window.addEventListener("beforeunload", (e) => {
+                    if (pending && !expired) {
+                        send(true);
+                        e.preventDefault();
+                    }
+                });
+                start();
+            })();
+        </script>
+    </body>
+</html>
