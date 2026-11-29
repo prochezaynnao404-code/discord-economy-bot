@@ -170,6 +170,7 @@ Options :
 - botPlay(state) : fait jouer le bot (si vsBot)
 - allowDraw : bouton "Proposer nulle" en duel
 - onEnd(state) : appelé une fois la partie terminée
+Renvoie { externalMove() } : à appeler après un coup joué ailleurs (page web)
 ==================================================
 */
 
@@ -200,6 +201,16 @@ async function runTurnGame(options) {
     };
 
     const collector = message.createMessageComponentCollector({ idle });
+
+    // Après un coup du joueur : le bot répond, puis le message est mis à jour
+    const afterMove = async () => {
+        state.drawOffer = null;
+        if (!finished() && vsBot && players[state.turn].isBot) {
+            await botPlay(state);
+        }
+        if (finished()) return finish();
+        await message.edit(editPayload(render(state)));
+    };
 
     collector.on("collect", async (click) => {
         try {
@@ -238,12 +249,7 @@ async function runTurnGame(options) {
 
             // Coup joué : on accuse réception tout de suite, le bot peut réfléchir ensuite
             if (!outcome.ack.deferred && !outcome.ack.replied) await outcome.ack.deferUpdate();
-            state.drawOffer = null;
-            if (!finished() && vsBot && players[state.turn].isBot) {
-                await botPlay(state);
-            }
-            if (finished()) return finish();
-            await message.edit(editPayload(render(state)));
+            await afterMove();
         } catch (err) {
             console.error("❌ Erreur mini-jeu :", err);
         }
@@ -266,6 +272,19 @@ async function runTurnGame(options) {
         await botPlay(state);
         await message.edit(editPayload(render(state))).catch(() => {});
     }
+
+    // Coup joué hors de Discord (page web), déjà appliqué à state
+    return {
+        async externalMove() {
+            if (collector.ended) return;
+            collector.resetTimer();
+            try {
+                await afterMove();
+            } catch (err) {
+                console.error("❌ Erreur mini-jeu :", err);
+            }
+        }
+    };
 }
 
 /*

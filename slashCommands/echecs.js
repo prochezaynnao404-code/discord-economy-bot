@@ -18,6 +18,9 @@ const {
     targetSquares,
     quadrantCorners
 } = require("../utils/games/chessButtons");
+const { webView, webPlay } = require("../utils/games/chessWeb");
+const { openChessSession, expireChessSession, webChessEnabled } = require("../utils/chessSessions");
+const { EPHEMERAL } = require("../utils/helpers");
 
 const DEPTH = { facile: 1, normal: 2, difficile: 3 };
 
@@ -163,6 +166,7 @@ module.exports = {
             }
 
             const common = commonButtons(s, { vsBot, allowDraw: true });
+            if (webChessEnabled()) common.push(button("w_web", "🌐 Échiquier web", ButtonStyle.Primary));
             let components = [];
             if (!s.result) {
                 components = botTurn ? [new ActionRowBuilder().addComponents(...common)] : boardRows(s, common);
@@ -204,18 +208,66 @@ module.exports = {
             return { handled: true };
         };
 
+        // Échiquier web : un lien secret par joueur humain, créé au premier clic
+        let game = null; // { externalMove } renvoyé par runTurnGame
+        const webSessions = new Map(); // index du joueur -> session
+        const webSession = (index) => {
+            if (!webSessions.has(index)) {
+                webSessions.set(
+                    index,
+                    openChessSession({
+                        userId: players[index].id,
+                        view: () =>
+                            webView(state, index, players, {
+                                vsBot,
+                                level: vsBot ? level : null,
+                                resultText: resultText(state, players).replace(/\*\*/g, "")
+                            }),
+                        play: (body) => {
+                            if (!game) return { error: "La partie démarre…" };
+                            const r = webPlay(state, index, body);
+                            if (r.error) return r;
+                            state.lastMove = r.move;
+                            state.notice = null;
+                            checkEnd(state);
+                            resetTurn(state.chess, state.ui, r.move);
+                            // La page reçoit sa réponse d'abord, le bot réfléchit ensuite
+                            setImmediate(() => game.externalMove());
+                            return { ok: true };
+                        }
+                    })
+                );
+            }
+            return webSessions.get(index);
+        };
+
         const message = await match.respond(render(state));
 
-        await runTurnGame({
+        game = await runTurnGame({
             message,
             players,
             vsBot,
             state,
             idle: 10 * 60 * 1000,
             render,
-            async handle(click) {
+            async handle(click, index) {
                 const id = click.customId;
                 const ui = state.ui;
+                if (id === "w_web") {
+                    const link = new ButtonBuilder()
+                        .setStyle(ButtonStyle.Link)
+                        .setURL(webSession(index).url)
+                        .setLabel("Ouvrir l'échiquier")
+                        .setEmoji("♟️");
+                    await click.reply({
+                        content:
+                            "🌐 Ton échiquier personnel : clique sur une pièce puis sur sa case (ou fais-la glisser). " +
+                            "Le message Discord suit la partie. **Ne partage pas ce lien.**",
+                        components: [new ActionRowBuilder().addComponents(link)],
+                        flags: EPHEMERAL
+                    });
+                    return { handled: true };
+                }
                 if (id.startsWith("t_q_")) {
                     if (QUADRANT_BY_ID[id.slice(4)]) ui.view = id.slice(4);
                     return redraw(click);
@@ -242,7 +294,10 @@ module.exports = {
                 checkEnd(s);
                 resetTurn(s.chess, s.ui, played);
             },
-            onEnd: (s) => recordResult(interaction.client.economy, "echecs", { players, vsBot, state: s })
+            onEnd: (s) => {
+                for (const session of webSessions.values()) expireChessSession(session);
+                return recordResult(interaction.client.economy, "echecs", { players, vsBot, state: s });
+            }
         });
     }
 };

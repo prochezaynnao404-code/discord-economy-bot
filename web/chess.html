@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="fr">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+        <meta name="robots" content="noindex" />
+        <meta name="theme-color" content="#1e1f24" />
+        <title>Échiquier</title>
+        <style>
+            @font-face {
+                font-family: "Pieces";
+                src: url("/echecs-pieces.ttf") format("truetype");
+                font-display: block;
+            }
+            :root {
+                --bg: #1e1f24;
+                --panel: #2a2b31;
+                --panel-2: #33343b;
+                --text: #f4efe6;
+                --muted: #a3acbd;
+                --accent: #5865f2;
+                --ok: #43b581;
+                --err: #e5484d;
+                --light: #eeeed2;
+                --dark: #769656;
+                --light-hi: #f6f669;
+                --dark-hi: #baca2b;
+                --radius: 14px;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            html,
+            body {
+                margin: 0;
+                background: var(--bg);
+                color: var(--text);
+            }
+            body {
+                font:
+                    15px/1.4 system-ui,
+                    -apple-system,
+                    "Segoe UI",
+                    Roboto,
+                    sans-serif;
+                min-height: 100dvh;
+                display: flex;
+                justify-content: center;
+                -webkit-tap-highlight-color: transparent;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            main {
+                width: 100%;
+                max-width: 600px;
+                padding: 12px 16px 24px;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+            .player {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 6px 2px;
+                min-height: 36px;
+            }
+            .avatar {
+                width: 30px;
+                height: 30px;
+                border-radius: 8px;
+                display: grid;
+                place-items: center;
+                font:
+                    22px/1 "Pieces",
+                    serif;
+                flex: none;
+            }
+            .avatar.w {
+                background: #f0f0f0;
+                color: #fff;
+                text-shadow:
+                    0 0 2px #000,
+                    0 0 1px #000;
+            }
+            .avatar.b {
+                background: #3a3a3a;
+                color: #111;
+                text-shadow:
+                    0 0 2px #ddd,
+                    0 0 1px #ddd;
+            }
+            .name {
+                font-weight: 600;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .tag {
+                color: var(--muted);
+                font-size: 12px;
+                font-weight: 500;
+            }
+            .turn-dot {
+                margin-left: auto;
+                width: 10px;
+                height: 10px;
+                border-radius: 50%;
+                background: var(--ok);
+                visibility: hidden;
+                flex: none;
+            }
+            .player.active .turn-dot {
+                visibility: visible;
+            }
+
+            /* ---------- Échiquier ---------- */
+            .board-wrap {
+                width: 100%;
+                max-width: min(568px, calc(100dvh - 230px));
+                min-width: 260px;
+                align-self: center;
+                position: relative;
+            }
+            #board {
+                container-type: inline-size;
+                width: 100%;
+                aspect-ratio: 1;
+                display: grid;
+                grid-template-columns: repeat(8, 1fr);
+                grid-template-rows: repeat(8, 1fr);
+                border-radius: 6px;
+                overflow: hidden;
+                touch-action: none;
+                box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+            }
+            .sq {
+                position: relative;
+                background: var(--light);
+            }
+            .sq.dark {
+                background: var(--dark);
+            }
+            .sq.last {
+                background: var(--light-hi);
+            }
+            .sq.dark.last {
+                background: var(--dark-hi);
+            }
+            .sq.sel {
+                background: #9cc3ec;
+            }
+            .sq.dark.sel {
+                background: #5d8fc4;
+            }
+            .sq.check {
+                background: radial-gradient(circle, #ff4040 0%, #e05c5c 45%, rgba(224, 92, 92, 0) 80%), var(--light);
+            }
+            .sq.dark.check {
+                background: radial-gradient(circle, #ff4040 0%, #e05c5c 45%, rgba(224, 92, 92, 0) 80%), var(--dark);
+            }
+            .sq.hover {
+                box-shadow: inset 0 0 0 0.6cqw rgba(255, 255, 255, 0.75);
+            }
+            .coord {
+                position: absolute;
+                font-size: 2.1cqw;
+                font-weight: 700;
+                pointer-events: none;
+                color: var(--dark);
+            }
+            .sq.dark .coord {
+                color: var(--light);
+            }
+            .coord.rank {
+                top: 0.4cqw;
+                left: 0.6cqw;
+            }
+            .coord.file {
+                bottom: 0.2cqw;
+                right: 0.7cqw;
+            }
+            .piece {
+                position: absolute;
+                inset: 0;
+                display: grid;
+                place-items: center;
+                font:
+                    10.4cqw/1 "Pieces",
+                    serif;
+                padding-top: 0.4cqw;
+                pointer-events: none;
+            }
+            .piece.w {
+                color: #fff;
+                text-shadow:
+                    0 0 0.25cqw #111,
+                    0 0 0.25cqw #111,
+                    0 0 0.15cqw #111;
+            }
+            .piece.b {
+                color: #111;
+                text-shadow:
+                    0 0 0.25cqw #ddd,
+                    0 0 0.2cqw #ddd;
+            }
+            .piece.lifted {
+                opacity: 0.3;
+            }
+            .can-move .piece.mine {
+                cursor: grab;
+            }
+            .hint::after {
+                content: "";
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 30%;
+                height: 30%;
+                transform: translate(-50%, -50%);
+                border-radius: 50%;
+                background: rgba(0, 0, 0, 0.16);
+                pointer-events: none;
+            }
+            .hint.capture::after {
+                width: 100%;
+                height: 100%;
+                background: transparent;
+                border: 0.9cqw solid rgba(0, 0, 0, 0.16);
+            }
+            #ghost {
+                position: fixed;
+                left: 0;
+                top: 0;
+                pointer-events: none;
+                display: none;
+                place-items: center;
+                font-family: "Pieces", serif;
+                line-height: 1;
+                z-index: 10;
+                transform: translate(-50%, -50%);
+            }
+
+            /* ---------- Promotion ---------- */
+            #promo {
+                position: absolute;
+                inset: 0;
+                display: none;
+                place-items: center;
+                background: rgba(0, 0, 0, 0.55);
+                border-radius: 6px;
+                z-index: 5;
+            }
+            #promo.open {
+                display: grid;
+            }
+            .promo-box {
+                background: var(--panel);
+                border-radius: var(--radius);
+                padding: 14px;
+                text-align: center;
+            }
+            .promo-box p {
+                margin: 0 0 10px;
+                font-weight: 600;
+            }
+            .promo-choices {
+                display: flex;
+                gap: 8px;
+            }
+            .promo-choices button {
+                width: 64px;
+                height: 64px;
+                border: 0;
+                border-radius: 10px;
+                background: var(--light);
+                cursor: pointer;
+                font:
+                    46px/1 "Pieces",
+                    serif;
+                display: grid;
+                place-items: center;
+                padding-top: 4px;
+            }
+            .promo-choices button:hover {
+                background: var(--light-hi);
+            }
+
+            /* ---------- Bas de page ---------- */
+            .status {
+                background: var(--panel);
+                border-radius: var(--radius);
+                padding: 10px 14px;
+                font-weight: 600;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                min-height: 44px;
+            }
+            .status.mine {
+                background: #2f4a3a;
+                color: #b7f0cf;
+            }
+            .status.over {
+                background: #4a4220;
+                color: #ffe9a3;
+            }
+            .status.err {
+                background: #4a2426;
+                color: #ffc2c4;
+            }
+            .notice {
+                color: var(--muted);
+                font-size: 13px;
+                padding: 0 4px;
+            }
+            .moves {
+                background: var(--panel);
+                border-radius: var(--radius);
+                padding: 10px 14px;
+                font-size: 14px;
+                max-height: 140px;
+                overflow-y: auto;
+                display: grid;
+                grid-template-columns: 2.6em 1fr 1fr;
+                row-gap: 2px;
+            }
+            .moves:empty::before {
+                content: "Aucun coup joué.";
+                color: var(--muted);
+                grid-column: 1 / -1;
+            }
+            .moves .n {
+                color: var(--muted);
+            }
+            .moves .cur {
+                font-weight: 700;
+                color: #fff;
+            }
+            .help {
+                color: var(--muted);
+                font-size: 12px;
+                text-align: center;
+            }
+            .hidden {
+                display: none !important;
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <div class="player" id="top">
+                <div class="avatar"></div>
+                <div class="name"></div>
+                <span class="tag"></span>
+                <div class="turn-dot"></div>
+            </div>
+            <div class="board-wrap">
+                <div id="board" aria-label="Échiquier"></div>
+                <div id="promo">
+                    <div class="promo-box">
+                        <p>Promotion</p>
+                        <div class="promo-choices"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="player" id="bottom">
+                <div class="avatar"></div>
+                <div class="name"></div>
+                <span class="tag"></span>
+                <div class="turn-dot"></div>
+            </div>
+            <div class="status" id="status">Chargement…</div>
+            <div class="notice hidden" id="notice"></div>
+            <div class="moves" id="moves"></div>
+            <div class="help">
+                Clique sur une pièce puis sur sa case, ou fais-la glisser. Abandon et nulle : sur Discord.
+            </div>
+        </main>
+        <div id="ghost"></div>
+
+        <script>
+            "use strict";
+
+            const TOKEN = location.pathname.split("/").filter(Boolean).pop();
+            const API = `/api/echecs/${encodeURIComponent(TOKEN)}`;
+            const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+            const FILES = "abcdefgh";
+
+            const $board = document.getElementById("board");
+            const $ghost = document.getElementById("ghost");
+            const $promo = document.getElementById("promo");
+            const $status = document.getElementById("status");
+            const $notice = document.getElementById("notice");
+            const $moves = document.getElementById("moves");
+
+            let view = null; // dernier état reçu
+            let pieces = {}; // case -> { type, color }
+            let selected = null;
+            let sending = false;
+            let expired = false;
+            let errorText = null;
+            const cells = {}; // case -> élément
+
+            // ---------- FEN -> pièces ----------
+            function parseFen(fen) {
+                const out = {};
+                fen.split(" ")[0]
+                    .split("/")
+                    .forEach((row, i) => {
+                        let f = 0;
+                        for (const ch of row) {
+                            if (/\d/.test(ch)) f += Number(ch);
+                            else {
+                                const color = ch === ch.toUpperCase() ? "w" : "b";
+                                out[FILES[f] + (8 - i)] = { type: ch.toLowerCase(), color };
+                                f++;
+                            }
+                        }
+                    });
+                return out;
+            }
+
+            // ---------- Construction de la grille (selon la couleur du joueur) ----------
+            let builtFor = null;
+            function buildBoard(color) {
+                if (builtFor === color) return;
+                builtFor = color;
+                $board.innerHTML = "";
+                const flip = color === "b";
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const fi = flip ? 7 - c : c;
+                        const rank = flip ? r + 1 : 8 - r;
+                        const sq = FILES[fi] + rank;
+                        const el = document.createElement("div");
+                        el.className = "sq" + ((fi + rank) % 2 === 0 ? " dark" : "");
+                        el.dataset.sq = sq;
+                        if (c === 0) el.insertAdjacentHTML("beforeend", `<span class="coord rank">${rank}</span>`);
+                        if (r === 7) el.insertAdjacentHTML("beforeend", `<span class="coord file">${FILES[fi]}</span>`);
+                        const p = document.createElement("div");
+                        p.className = "piece";
+                        el.appendChild(p);
+                        cells[sq] = el;
+                        $board.appendChild(el);
+                    }
+                }
+            }
+
+            const movesFrom = (sq) => (view && view.yourTurn ? view.moves.filter((m) => m.from === sq) : []);
+            const isMine = (sq) => Boolean(pieces[sq] && view && pieces[sq].color === view.color);
+
+            // ---------- Affichage ----------
+            function draw() {
+                if (!view) return;
+                const targets = new Map(selected ? movesFrom(selected).map((m) => [m.to, m]) : []);
+                $board.classList.toggle("can-move", Boolean(view.yourTurn && !sending));
+                for (const sq in cells) {
+                    const el = cells[sq];
+                    const piece = pieces[sq];
+                    const p = el.lastChild;
+                    p.textContent = piece ? GLYPH[piece.type] : "";
+                    p.className = "piece" + (piece ? ` ${piece.color}` : "") + (isMine(sq) ? " mine" : "");
+                    if (dragging && dragging.from === sq && dragging.moved) p.classList.add("lifted");
+                    el.classList.toggle(
+                        "last",
+                        Boolean(view.lastMove && (view.lastMove.from === sq || view.lastMove.to === sq))
+                    );
+                    el.classList.toggle("sel", sq === selected);
+                    el.classList.toggle("check", sq === view.check);
+                    const t = targets.get(sq);
+                    el.classList.toggle("hint", Boolean(t));
+                    el.classList.toggle("capture", Boolean(t && (t.capture || pieces[sq])));
+                }
+
+                // Joueurs : l'adversaire en haut, soi en bas
+                const me = view.color;
+                const opp = me === "w" ? "b" : "w";
+                const nameOf = (c) => (c === "w" ? view.white : view.black);
+                fillPlayer("top", opp, nameOf(opp), view.vsBot ? `bot ${view.level}` : "");
+                fillPlayer("bottom", me, nameOf(me), "toi");
+
+                $status.textContent = expired
+                    ? "⌛ Ce lien a expiré : relance /echecs sur Discord."
+                    : errorText || view.status;
+                $status.className =
+                    "status" + (expired || errorText ? " err" : view.over ? " over" : view.yourTurn ? " mine" : "");
+                $notice.textContent = view.notice || "";
+                $notice.classList.toggle("hidden", !view.notice);
+                drawMoves();
+            }
+
+            function fillPlayer(id, color, name, tag) {
+                const box = document.getElementById(id);
+                const av = box.querySelector(".avatar");
+                av.className = `avatar ${color}`;
+                av.textContent = GLYPH.k;
+                box.querySelector(".name").textContent = name;
+                box.querySelector(".tag").textContent = tag;
+                box.classList.toggle("active", !view.over && view.turn === color);
+            }
+
+            let movesShown = -1;
+            function drawMoves() {
+                if (movesShown === view.history.length) return;
+                movesShown = view.history.length;
+                $moves.innerHTML = "";
+                view.history.forEach((san, i) => {
+                    if (i % 2 === 0) {
+                        const n = document.createElement("span");
+                        n.className = "n";
+                        n.textContent = `${i / 2 + 1}.`;
+                        $moves.appendChild(n);
+                    }
+                    const m = document.createElement("span");
+                    m.textContent = san;
+                    if (i === view.history.length - 1) m.className = "cur";
+                    $moves.appendChild(m);
+                });
+                $moves.scrollTop = $moves.scrollHeight;
+            }
+
+            function apply(next) {
+                const changed = !view || next.version !== view.version;
+                view = next;
+                buildBoard(view.color);
+                if (changed) {
+                    pieces = parseFen(view.fen);
+                    if (selected && !movesFrom(selected).length) selected = null;
+                }
+                draw();
+            }
+
+            // ---------- Réseau ----------
+            async function load() {
+                try {
+                    const res = await fetch(API, { cache: "no-store" });
+                    if (res.status === 404) {
+                        expired = true;
+                        draw();
+                        if (!view) $status.textContent = "⌛ Ce lien a expiré : relance /echecs sur Discord.";
+                        return;
+                    }
+                    if (!res.ok) throw new Error(res.status);
+                    if (!sending) apply(await res.json());
+                } catch {
+                    // réseau coupé : on réessaie au prochain tour
+                }
+            }
+
+            let timer = null;
+            function schedule() {
+                clearTimeout(timer);
+                if (expired) return;
+                const delay = !view ? 1500 : view.over ? 15000 : view.yourTurn ? 4000 : 1000;
+                timer = setTimeout(async () => {
+                    await load();
+                    schedule();
+                }, delay);
+            }
+
+            async function send(from, to, promotion) {
+                sending = true;
+                selected = null;
+                errorText = null;
+                // Affichage immédiat, corrigé par la réponse du serveur
+                pieces[to] = promotion ? { type: promotion, color: view.color } : pieces[from];
+                delete pieces[from];
+                view = { ...view, yourTurn: false, lastMove: { from, to }, check: null };
+                draw();
+                try {
+                    const res = await fetch(API, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(promotion ? { from, to, promotion } : { from, to })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    sending = false;
+                    if (res.status === 404) expired = true;
+                    else if (!res.ok) errorText = `❌ ${data.error || "Coup refusé."}`;
+                    if (res.ok) apply(data);
+                    else {
+                        view = { ...view, version: "" }; // force le rechargement
+                        await load();
+                    }
+                } catch {
+                    sending = false;
+                    errorText = "❌ Connexion perdue, réessaie.";
+                    view = { ...view, version: "" };
+                    await load();
+                }
+                schedule();
+            }
+
+            // ---------- Coup : promotion éventuelle ----------
+            function tryMove(from, to) {
+                const options = movesFrom(from).filter((m) => m.to === to);
+                if (!options.length) return false;
+                if (options[0].promotion) openPromo(from, to);
+                else send(from, to);
+                return true;
+            }
+
+            function openPromo(from, to) {
+                const box = $promo.querySelector(".promo-choices");
+                box.innerHTML = "";
+                for (const type of ["q", "r", "b", "n"]) {
+                    const b = document.createElement("button");
+                    b.type = "button";
+                    b.className = `piece-btn`;
+                    b.innerHTML = `<span class="piece ${view.color}" style="position:static;font-size:46px;padding:0">${GLYPH[type]}</span>`;
+                    b.onclick = () => {
+                        $promo.classList.remove("open");
+                        send(from, to, type);
+                    };
+                    box.appendChild(b);
+                }
+                selected = from;
+                draw();
+                $promo.classList.add("open");
+            }
+            $promo.addEventListener("click", (e) => {
+                if (e.target === $promo) {
+                    $promo.classList.remove("open");
+                    selected = null;
+                    draw();
+                }
+            });
+
+            // ---------- Souris / doigt : clic ou glisser ----------
+            let dragging = null; // { from, x, y, moved, wasSelected, pointerId }
+            let hoverSq = null;
+
+            function squareAt(x, y) {
+                const el = document.elementFromPoint(x, y);
+                const sq = el && el.closest && el.closest(".sq");
+                return sq && $board.contains(sq) ? sq.dataset.sq : null;
+            }
+
+            function setHover(sq) {
+                if (hoverSq === sq) return;
+                if (hoverSq && cells[hoverSq]) cells[hoverSq].classList.remove("hover");
+                hoverSq = sq;
+                if (sq && cells[sq]) cells[sq].classList.add("hover");
+            }
+
+            $board.addEventListener("pointerdown", (e) => {
+                if (!view || !view.yourTurn || sending || e.button > 0) return;
+                const sq = squareAt(e.clientX, e.clientY);
+                if (!sq) return;
+
+                // Case d'arrivée de la pièce choisie
+                if (selected && sq !== selected && tryMove(selected, sq)) return;
+
+                if (isMine(sq) && movesFrom(sq).length) {
+                    const wasSelected = selected === sq;
+                    selected = sq;
+                    dragging = {
+                        from: sq,
+                        x: e.clientX,
+                        y: e.clientY,
+                        moved: false,
+                        wasSelected,
+                        pointerId: e.pointerId
+                    };
+                    $board.setPointerCapture(e.pointerId);
+                    draw();
+                } else if (isMine(sq)) {
+                    selected = null; // pièce bloquée
+                    draw();
+                } else {
+                    selected = null;
+                    draw();
+                }
+            });
+
+            $board.addEventListener("pointermove", (e) => {
+                if (!dragging || e.pointerId !== dragging.pointerId) return;
+                if (!dragging.moved && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 5) return;
+                if (!dragging.moved) {
+                    dragging.moved = true;
+                    const piece = pieces[dragging.from];
+                    const size = $board.clientWidth / 8;
+                    $ghost.textContent = GLYPH[piece.type];
+                    $ghost.className = `piece ${piece.color}`;
+                    $ghost.id = "ghost";
+                    $ghost.style.cssText = `display:grid;width:${size * 1.15}px;height:${size * 1.15}px;font-size:${size * 0.95}px;inset:auto;`;
+                    draw();
+                }
+                $ghost.style.left = `${e.clientX}px`;
+                $ghost.style.top = `${e.clientY}px`;
+                const sq = squareAt(e.clientX, e.clientY);
+                setHover(sq && sq !== dragging.from ? sq : null);
+            });
+
+            function endDrag(e, cancelled) {
+                if (!dragging || e.pointerId !== dragging.pointerId) return;
+                const d = dragging;
+                dragging = null;
+                setHover(null);
+                $ghost.style.display = "none";
+                const sq = cancelled ? null : squareAt(e.clientX, e.clientY);
+                if (d.moved) {
+                    if (!(sq && sq !== d.from && tryMove(d.from, sq)))
+                        draw(); // reposée : reste choisie
+                    else return;
+                } else if (d.wasSelected && sq === d.from) {
+                    selected = null; // second clic sur la même pièce : on la relâche
+                }
+                draw();
+            }
+            $board.addEventListener("pointerup", (e) => endDrag(e, false));
+            $board.addEventListener("pointercancel", (e) => endDrag(e, true));
+
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") {
+                    $promo.classList.remove("open");
+                    selected = null;
+                    draw();
+                }
+            });
+            document.addEventListener("visibilitychange", () => {
+                if (!document.hidden) load().then(schedule);
+            });
+
+            load().then(schedule);
+        </script>
+    </body>
+</html>

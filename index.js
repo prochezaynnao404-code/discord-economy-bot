@@ -15,6 +15,7 @@ const { applyBonus } = require("./utils/levels");
 const { announceLevelUp } = require("./utils/levelRender");
 const { setBrand } = require("./utils/theme");
 const { mountDrawRoutes } = require("./web/drawRoutes");
+const { mountChessRoutes } = require("./web/chessRoutes");
 
 const ECO = config.ECONOMY;
 
@@ -28,6 +29,8 @@ const app = express();
 app.get("/", (req, res) => res.status(200).send("Bot Discord OK"));
 // Page de dessin à la main (/dessin/<lien>), ouverte depuis /dessin
 mountDrawRoutes(app);
+// Échiquier web (/echecs/<lien>), ouvert depuis /echecs
+mountChessRoutes(app);
 // PORT (Render…) ou SERVER_PORT (panels Pterodactyl : port ouvert sur internet).
 // Certains hébergeurs mettent 0 quand aucun port n'est attribué : on l'ignore.
 const ASSIGNED_PORT = [process.env.PORT, process.env.SERVER_PORT].map(Number).find((p) => Number.isInteger(p) && p > 0);
