@@ -28,9 +28,19 @@ const app = express();
 app.get("/", (req, res) => res.status(200).send("Bot Discord OK"));
 // Page de dessin à la main (/dessin/<lien>), ouverte depuis /dessin
 mountDrawRoutes(app);
-// PORT (Render…) ou SERVER_PORT (panels Pterodactyl : port ouvert sur internet)
-const PORT = process.env.PORT || process.env.SERVER_PORT || 10000;
-app.listen(PORT, "0.0.0.0", () => console.log(`🌐 Serveur web sur le port ${PORT}`));
+// PORT (Render…) ou SERVER_PORT (panels Pterodactyl : port ouvert sur internet).
+// Certains hébergeurs mettent 0 quand aucun port n'est attribué : on l'ignore.
+const ASSIGNED_PORT = [process.env.PORT, process.env.SERVER_PORT].map(Number).find((p) => Number.isInteger(p) && p > 0);
+const PORT = ASSIGNED_PORT || 10000;
+app.listen(PORT, "0.0.0.0", () => {
+    console.log(`🌐 Serveur web sur le port ${PORT}`);
+    if (!ASSIGNED_PORT && process.env.PUBLIC_URL) {
+        console.log(
+            "⚠️ Aucun port attribué par l'hébergeur : le dessin à la main (PUBLIC_URL) ne sera pas joignable. " +
+                "Ajoute un port au serveur (onglet Network / Réseau) ou retire PUBLIC_URL."
+        );
+    }
+});
 
 // =========================
 // CLIENT
