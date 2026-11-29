@@ -307,7 +307,4 @@ class BusinessRepo {
     }
 }
 
-// Méthodes exposées aussi sur Economy (délégation, le temps de migrer les appels)
-const BUSINESS_METHODS = Object.getOwnPropertyNames(BusinessRepo.prototype).filter((n) => n !== "constructor");
-
-module.exports = { BusinessRepo, migrateBusiness, BUSINESS_METHODS };
+module.exports = { BusinessRepo, migrateBusiness };

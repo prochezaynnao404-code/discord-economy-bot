@@ -371,7 +371,7 @@ const TITLE_BY_ID = Object.fromEntries(TITLES.map((t) => [t.id, t]));
 // Statistiques utiles aux conditions
 function titleContext(economy, userId) {
     const user = economy.getUser(userId);
-    const business = economy.getBusinessByOwner(userId);
+    const business = economy.business.getBusinessByOwner(userId);
     const games = economy.getGameStats(userId);
     return {
         bank: user.bank,
@@ -383,8 +383,8 @@ function titleContext(economy, userId) {
         rank: economy.levelRank(userId),
         taxPaid: economy.getTaxSummary(userId).total,
         business,
-        botCount: business ? economy.getBusinessView(business.id).stats.botCount : 0,
-        awards: economy.countEmployeeAwards(userId),
+        botCount: business ? economy.business.getBusinessView(business.id).stats.botCount : 0,
+        awards: economy.business.countEmployeeAwards(userId),
         drinks: user.drinks,
         drinksOffered: user.drinksOffered,
         gameWins: games.reduce((sum, g) => sum + g.wins, 0),

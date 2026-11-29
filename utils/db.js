@@ -3,7 +3,7 @@ const path = require("path");
 const Database = require("better-sqlite3");
 
 const { xpForLevel, levelFromTotal } = require("./levels");
-const { BusinessRepo, migrateBusiness, BUSINESS_METHODS } = require("./db/business");
+const { BusinessRepo, migrateBusiness } = require("./db/business");
 const { DRINKS, IVRESSE, currentIvresse } = require("./bar");
 const { DRAWING } = require("./drawing");
 const { doorReward } = require("./advent");
@@ -836,13 +836,6 @@ class Economy {
     close() {
         this.db.close();
     }
-}
-
-// Entreprises : economy.hire(...) reste valable, en attendant de migrer les appels vers economy.business.hire(...)
-for (const name of BUSINESS_METHODS) {
-    Economy.prototype[name] = function (...args) {
-        return this.business[name](...args);
-    };
 }
 
 module.exports = { Economy, xpForLevel };

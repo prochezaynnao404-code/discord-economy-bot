@@ -19,18 +19,18 @@ const BADGE_COLORS = {
 };
 
 function businessInfo(economy, userId) {
-    const owned = economy.getBusinessByOwner(userId);
+    const owned = economy.business.getBusinessByOwner(userId);
     if (owned) {
-        const { stats, employees } = economy.getBusinessView(owned.id);
+        const { stats, employees } = economy.business.getBusinessView(owned.id);
         return {
             owner: true,
             name: owned.name,
             detail: `${fmt(stats.hourly)}/h  ·  ${employees.length} employé(s)  ·  ${stats.botCount} robot(s)`
         };
     }
-    const job = economy.getEmployment(userId);
+    const job = economy.business.getEmployment(userId);
     if (!job) return null;
-    const rank = economy.monthRanking(job.businessId, monthKey()).findIndex((r) => r.userId === userId);
+    const rank = economy.business.monthRanking(job.businessId, monthKey()).findIndex((r) => r.userId === userId);
     const parts = [`${fmt(job.contributed)} rapportés`];
     if (rank >= 0) parts.push(rank === 0 ? "1er du mois" : `${rank + 1}e du mois`);
     return { owner: false, name: job.name, detail: parts.join("  ·  ") };
@@ -44,7 +44,7 @@ function badgesFor(economy, data, rank, business) {
     else if (rank && rank <= 3) badges.push({ label: "Top 3", color: BADGE_COLORS.gold });
     else if (rank && rank <= 10) badges.push({ label: "Top 10", color: BADGE_COLORS.blue });
 
-    const awards = economy.countEmployeeAwards(data.userId);
+    const awards = economy.business.countEmployeeAwards(data.userId);
     if (awards) badges.push({ label: `Employé du mois ×${awards}`, color: BADGE_COLORS.gold });
     if (business?.owner) badges.push({ label: "Patron", color: BADGE_COLORS.amber });
 

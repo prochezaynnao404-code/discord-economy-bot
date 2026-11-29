@@ -249,8 +249,8 @@ async function staffPage(view, client, confirm) {
 function eotmPage(economy, view) {
     const { biz } = view;
     const month = monthKey();
-    const ranking = economy.monthRanking(biz.id, month).slice(0, 10);
-    const awards = economy.recentAwards(biz.id, 6);
+    const ranking = economy.business.monthRanking(biz.id, month).slice(0, 10);
+    const awards = economy.business.recentAwards(biz.id, 6);
 
     const embed = new EmbedBuilder()
         .setTitle(`🏆 Employé du mois — ${biz.name}`)
@@ -292,10 +292,10 @@ function eotmPage(economy, view) {
 
 async function renderOwner(interaction, page, confirm) {
     const economy = interaction.client.economy;
-    const biz = economy.getBusinessByOwner(interaction.user.id);
+    const biz = economy.business.getBusinessByOwner(interaction.user.id);
     if (!biz) return { content: "❌ Tu n'as plus d'entreprise.", embeds: [], components: [] };
-    const view = economy.getBusinessView(biz.id);
-    view.monthTop = economy.monthRanking(biz.id, monthKey())[0] || null;
+    const view = economy.business.getBusinessView(biz.id);
+    view.monthTop = economy.business.monthRanking(biz.id, monthKey())[0] || null;
     const wallet = economy.getUser(interaction.user.id).money;
 
     if (page === "upgrades") return upgradesPage(view, wallet);
@@ -318,13 +318,14 @@ async function sendJobOffer(source, ownerId, target, { followUp = false } = {}) 
             ? source.followUp({ content, flags: EPHEMERAL, allowedMentions: NO_PINGS })
             : source.reply({ content, flags: EPHEMERAL, allowedMentions: NO_PINGS });
 
-    const biz = economy.getBusinessByOwner(ownerId);
+    const biz = economy.business.getBusinessByOwner(ownerId);
     if (!biz) return reply("❌ Tu n'as pas d'entreprise.");
     if (target.bot || target.id === ownerId) return reply("❌ Tu ne peux pas recruter ce joueur.");
-    const current = economy.getEmployment(target.id);
+    const current = economy.business.getEmployment(target.id);
     if (current) return reply(`❌ ${target.username} travaille déjà chez **${current.name}**.`);
-    if (economy.getBusinessByOwner(target.id)) return reply(`❌ ${target.username} dirige déjà sa propre entreprise.`);
-    const view = economy.getBusinessView(biz.id);
+    if (economy.business.getBusinessByOwner(target.id))
+        return reply(`❌ ${target.username} dirige déjà sa propre entreprise.`);
+    const view = economy.business.getBusinessView(biz.id);
     if (view.employees.length >= view.stats.maxEmployees) {
         return reply("❌ Plus de place : améliore tes **Bureaux** pour recruter.");
     }
@@ -371,7 +372,7 @@ async function sendJobOffer(source, ownerId, target, { followUp = false } = {}) 
     if (!click) return edit(done(`⌛ L'offre de **${biz.name}** à ${target} a expiré.`));
     if (click.customId === "hire_no") return click.update(done(`❌ ${target} a refusé l'offre de **${biz.name}**.`));
 
-    const status = economy.hire(biz.id, target.id);
+    const status = economy.business.hire(biz.id, target.id);
     if (status === "full") return click.update(done(`❌ **${biz.name}** n'a plus de place.`));
     if (status !== "ok") return click.update(done("❌ Tu as déjà un emploi (ou ta propre entreprise)."));
     return click.update(done(`✅ ${target} a rejoint **${biz.name}** ! 🎉`));
@@ -384,8 +385,8 @@ VUES SANS BOUTONS (employé, visiteur)
 */
 
 function publicEmbed(economy, biz, title) {
-    const view = economy.getBusinessView(biz.id);
-    const leader = economy.monthRanking(biz.id, monthKey())[0];
+    const view = economy.business.getBusinessView(biz.id);
+    const leader = economy.business.monthRanking(biz.id, monthKey())[0];
     const botsText =
         Object.entries(view.bots)
             .map(([type, n]) => `${BOTS[type].emoji} ${n}`)
@@ -415,9 +416,9 @@ function publicEmbed(economy, biz, title) {
 
 async function employeeMenu(interaction, job) {
     const economy = interaction.client.economy;
-    const biz = economy.getBusiness(job.businessId);
+    const biz = economy.business.getBusiness(job.businessId);
     const month = monthKey();
-    const ranking = economy.monthRanking(biz.id, month);
+    const ranking = economy.business.monthRanking(biz.id, month);
     const rank = ranking.findIndex((r) => r.userId === interaction.user.id);
     const mine = ranking[rank];
 
@@ -458,7 +459,7 @@ async function employeeMenu(interaction, job) {
     if (!click || click.customId !== "biz:quitok") {
         return (click ? click.update({ components: [] }) : interaction.editReply({ components: [] })).catch(() => {});
     }
-    const ok = economy.removeEmployee(interaction.user.id);
+    const ok = economy.business.removeEmployee(interaction.user.id);
     return click.update({
         content: ok ? `🚪 Tu as quitté **${biz.name}**.` : "❌ Tu n'as plus d'emploi.",
         embeds: [],
@@ -527,7 +528,7 @@ module.exports = {
 
         if (sub === "creer") {
             const name = interaction.options.getString("nom").trim();
-            const status = economy.createBusiness(userId, name, BUSINESS.PRICE);
+            const status = economy.business.createBusiness(userId, name, BUSINESS.PRICE);
             const errors = {
                 exists: "❌ Tu possèdes déjà une entreprise.",
                 employed: "❌ Tu es employé ailleurs : démissionne d'abord (`/entreprise menu`).",
@@ -548,8 +549,9 @@ module.exports = {
 
         if (sub === "voir") {
             const target = interaction.options.getUser("joueur");
-            const job = economy.getEmployment(target.id);
-            const biz = economy.getBusinessByOwner(target.id) || (job && economy.getBusiness(job.businessId));
+            const job = economy.business.getEmployment(target.id);
+            const biz =
+                economy.business.getBusinessByOwner(target.id) || (job && economy.business.getBusiness(job.businessId));
             if (!biz) {
                 return interaction.reply({
                     content: `❌ ${target.username} n'a ni entreprise ni emploi.`,
@@ -561,9 +563,9 @@ module.exports = {
         }
 
         if (sub === "classement") {
-            const top = economy.topBusinesses(10);
+            const top = economy.business.topBusinesses(10);
             const lines = top.map((b, i) => {
-                const { stats } = economy.getBusinessView(b.id);
+                const { stats } = economy.business.getBusinessView(b.id);
                 return (
                     `${MEDALS[i] || `**${i + 1}.**`} **${b.name}** — <@${b.ownerId}>\n` +
                     `└ ${money(b.totalEarned)} encaissés · ${money(stats.hourly)} / h · 👥 ${b.employeeCount}`
@@ -581,8 +583,8 @@ module.exports = {
         }
 
         // ---------- menu ----------
-        if (!economy.getBusinessByOwner(userId)) {
-            const job = economy.getEmployment(userId);
+        if (!economy.business.getBusinessByOwner(userId)) {
+            const job = economy.business.getEmployment(userId);
             if (job) return employeeMenu(interaction, job);
             return interaction.reply({ embeds: [introEmbed()], flags: EPHEMERAL });
         }
@@ -608,14 +610,14 @@ module.exports = {
                 if (action === "nav") {
                     page = arg;
                 } else if (action === "collect") {
-                    const result = economy.collectBusiness(userId);
+                    const result = economy.business.collectBusiness(userId);
                     notice = result?.amount
                         ? `💰 Tu as encaissé **${money(result.amount)}** (passif ${money(result.passive)} + employés ${money(result.vault)}).`
                         : "Rien à encaisser pour l'instant.";
                 } else if (action === "up") {
-                    const biz = economy.getBusinessByOwner(userId);
+                    const biz = economy.business.getBusinessByOwner(userId);
                     const cost = biz && upgradeCost(arg, biz[arg]);
-                    const status = cost === null ? "max" : economy.buyUpgrade(userId, arg, cost);
+                    const status = cost === null ? "max" : economy.business.buyUpgrade(userId, arg, cost);
                     notice = {
                         ok: `✅ **${UPGRADES[arg].name}** amélioré au niveau ${biz[arg] + 1} pour ${money(cost)}.`,
                         max: "❌ Niveau maximum atteint.",
@@ -623,7 +625,7 @@ module.exports = {
                         none: "❌ Tu n'as plus d'entreprise."
                     }[status];
                 } else if (action === "bot" && arg === "buy") {
-                    const status = economy.buyBot(userId, extra);
+                    const status = economy.business.buyBot(userId, extra);
                     notice = {
                         ok: `✅ ${BOTS[extra].emoji} **${BOTS[extra].name}** installé !`,
                         full: "❌ Plus d'emplacement : améliore l'**Automatisation**.",
@@ -632,7 +634,7 @@ module.exports = {
                     }[status];
                 } else if (action === "bot" && arg === "sell") {
                     if (previousConfirm?.action === "sell" && previousConfirm.arg === extra) {
-                        const refund = economy.sellBot(userId, extra);
+                        const refund = economy.business.sellBot(userId, extra);
                         notice = refund
                             ? `💸 ${BOTS[extra].name} revendu pour ${money(refund)}.`
                             : "❌ Aucun robot à revendre.";
@@ -649,8 +651,8 @@ module.exports = {
                     const targetId = i.values[0];
                     confirm = { action: "fire", arg: targetId, label: await userLabel(i.client, targetId) };
                 } else if (action === "fireok") {
-                    const biz = economy.getBusinessByOwner(userId);
-                    const ok = biz && economy.removeEmployee(arg, biz.id);
+                    const biz = economy.business.getBusinessByOwner(userId);
+                    const ok = biz && economy.business.removeEmployee(arg, biz.id);
                     notice = ok ? `🚪 <@${arg}> a été licencié.` : "❌ Cet employé ne travaille plus chez toi.";
                     if (ok) {
                         const fired = await i.client.users.fetch(arg).catch(() => null);

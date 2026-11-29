@@ -46,7 +46,7 @@ module.exports = {
             }
 
             // Employé d'une entreprise : bonus de 20 %
-            const job = economy.getEmployment(userId);
+            const job = economy.business.getEmployment(userId);
             const task = pick(JOBS);
 
             await interaction.reply({
@@ -91,7 +91,7 @@ module.exports = {
 
             // Une part en plus (non retirée à l'employé) va au coffre de l'entreprise
             const share = job ? Math.floor(gain * BUSINESS.WORK_SHARE) : 0;
-            if (share > 0) economy.recordEmployeeWork(userId, share);
+            if (share > 0) economy.business.recordEmployeeWork(userId, share);
 
             const bonuses = [
                 ...(job ? [`entreprise +${Math.round(BUSINESS.WORK_BONUS * 100)} %`] : []),

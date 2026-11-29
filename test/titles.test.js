@@ -45,7 +45,7 @@ test("boutique : achat atomique, l'argent est détruit, pas de double achat", ()
 test("progression : ratio plafonné, titres d'entreprise et de bar", () => {
     const eco = new Economy(":memory:");
     eco.addMoney("boss", 10_000_000);
-    eco.createBusiness("boss", "Corp", 1000);
+    eco.business.createBusiness("boss", "Corp", 1000);
     eco.buyDrink("boss", "x", "biere");
     const ctx = titleContext(eco, "boss");
     assert.strictEqual(progressOf(TITLE_BY_ID.entrepreneur, ctx).done, true);

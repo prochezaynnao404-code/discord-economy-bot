@@ -82,16 +82,16 @@ test("quêtes : progression et récompense une seule fois", () => {
 
 test("entreprise : achat atomique, une seule par joueur, embauche unique", () => {
     const eco = fresh();
-    assert.strictEqual(eco.createBusiness("boss", "Corp", 1000), "money");
+    assert.strictEqual(eco.business.createBusiness("boss", "Corp", 1000), "money");
     eco.addMoney("boss", 2000);
-    assert.strictEqual(eco.createBusiness("boss", "Corp", 1000), "ok");
-    assert.strictEqual(eco.createBusiness("boss", "Corp2", 1000), "exists");
+    assert.strictEqual(eco.business.createBusiness("boss", "Corp", 1000), "ok");
+    assert.strictEqual(eco.business.createBusiness("boss", "Corp2", 1000), "exists");
     assert.strictEqual(eco.getUser("boss").money, 1000);
-    const biz = eco.getBusinessByOwner("boss");
-    assert.strictEqual(eco.hire(biz.id, "worker"), "ok");
-    assert.strictEqual(eco.hire(biz.id, "worker"), "taken");
-    assert.strictEqual(eco.hire(biz.id, "boss"), "taken");
-    assert.strictEqual(eco.getEmployment("worker").name, "Corp");
+    const biz = eco.business.getBusinessByOwner("boss");
+    assert.strictEqual(eco.business.hire(biz.id, "worker"), "ok");
+    assert.strictEqual(eco.business.hire(biz.id, "worker"), "taken");
+    assert.strictEqual(eco.business.hire(biz.id, "boss"), "taken");
+    assert.strictEqual(eco.business.getEmployment("worker").name, "Corp");
 });
 
 test("levelRank et top", () => {

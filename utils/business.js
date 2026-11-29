@@ -152,7 +152,7 @@ function employeeOfMonthPrize(contributed) {
 const LAST_MONTH_KEY = "business.employeeOfMonth.lastMonth";
 
 async function runEmployeeOfMonth(client, economy, month) {
-    const winners = economy.awardEmployeesOfMonth(month, employeeOfMonthPrize);
+    const winners = economy.business.awardEmployeesOfMonth(month, employeeOfMonthPrize);
     console.log(`🏆 Employé du mois (${month}) : ${winners.length} entreprise(s)`);
     for (const w of winners) {
         const text =
