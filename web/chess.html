@@ -337,6 +337,40 @@
                 font-weight: 700;
                 color: #fff;
             }
+            .actions {
+                display: flex;
+                gap: 8px;
+            }
+            .actions button {
+                flex: 1;
+                min-height: 44px;
+                border: 0;
+                border-radius: var(--radius);
+                background: var(--panel-2);
+                color: var(--text);
+                font: inherit;
+                font-weight: 600;
+                cursor: pointer;
+            }
+            .actions button:hover:not(:disabled) {
+                filter: brightness(1.15);
+            }
+            .actions button:disabled {
+                opacity: 0.5;
+                cursor: default;
+            }
+            .actions button.offer {
+                background: #2f4a3a;
+                color: #b7f0cf;
+            }
+            .actions button.danger {
+                background: #4a2426;
+                color: #ffc2c4;
+            }
+            .actions button.confirm {
+                background: var(--err);
+                color: #fff;
+            }
             .help {
                 color: var(--muted);
                 font-size: 12px;
@@ -372,10 +406,12 @@
             </div>
             <div class="status" id="status">Chargement…</div>
             <div class="notice hidden" id="notice"></div>
-            <div class="moves" id="moves"></div>
-            <div class="help">
-                Clique sur une pièce puis sur sa case, ou fais-la glisser. Abandon et nulle : sur Discord.
+            <div class="actions hidden" id="actions">
+                <button type="button" id="drawBtn">🤝 Proposer nulle</button>
+                <button type="button" id="resignBtn" class="danger">🏳️ Abandonner</button>
             </div>
+            <div class="moves" id="moves"></div>
+            <div class="help" id="help">Clique sur une pièce puis sur sa case, ou fais-la glisser.</div>
         </main>
         <div id="ghost"></div>
 
@@ -393,6 +429,12 @@
             const $status = document.getElementById("status");
             const $notice = document.getElementById("notice");
             const $moves = document.getElementById("moves");
+            const $actions = document.getElementById("actions");
+            const $drawBtn = document.getElementById("drawBtn");
+            const $resignBtn = document.getElementById("resignBtn");
+            const $help = document.getElementById("help");
+            let confirmResign = false;
+            let confirmTimer = null;
 
             let view = null; // dernier état reçu
             let pieces = {}; // case -> { type, color }
@@ -473,12 +515,27 @@
                     el.classList.toggle("capture", Boolean(t && (t.capture || pieces[sq])));
                 }
 
-                // Joueurs : l'adversaire en haut, soi en bas
+                // Joueurs : l'adversaire en haut, soi en bas (spectateur : côté blancs en bas)
                 const me = view.color;
                 const opp = me === "w" ? "b" : "w";
                 const nameOf = (c) => (c === "w" ? view.white : view.black);
-                fillPlayer("top", opp, nameOf(opp), view.vsBot ? `bot ${view.level}` : "");
-                fillPlayer("bottom", me, nameOf(me), "toi");
+                const tagOf = (c) =>
+                    view.botColor === c ? `bot ${view.level}` : !view.spectator && c === me ? "toi" : "";
+                fillPlayer("top", opp, nameOf(opp), tagOf(opp));
+                fillPlayer("bottom", me, nameOf(me), tagOf(me));
+
+                // Abandon / nulle (joueurs seulement)
+                const canAct = !view.spectator && !view.over && !expired;
+                $actions.classList.toggle("hidden", !canAct);
+                $drawBtn.classList.toggle("hidden", !view.canDraw);
+                $drawBtn.textContent = view.drawOffered ? "🤝 Accepter la nulle" : "🤝 Proposer nulle";
+                $drawBtn.classList.toggle("offer", Boolean(view.drawOffered));
+                $resignBtn.textContent = confirmResign ? "🏳️ Confirmer l'abandon ?" : "🏳️ Abandonner";
+                $resignBtn.classList.toggle("confirm", confirmResign);
+                $drawBtn.disabled = $resignBtn.disabled = sending;
+                $help.textContent = view.spectator
+                    ? "👀 Tu regardes la partie : elle se met à jour toute seule."
+                    : "Clique sur une pièce puis sur sa case, ou fais-la glisser.";
 
                 $status.textContent = expired
                     ? "⌛ Ce lien a expiré : relance /echecs sur Discord."
@@ -591,6 +648,48 @@
                 }
                 schedule();
             }
+
+            // ---------- Abandon / nulle ----------
+            async function act(action) {
+                if (sending) return;
+                sending = true;
+                errorText = null;
+                draw();
+                try {
+                    const res = await fetch(`${API}/action`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    sending = false;
+                    if (res.status === 404) expired = true;
+                    else if (!res.ok) errorText = `❌ ${data.error || "Action refusée."}`;
+                    if (res.ok) apply(data);
+                    else draw();
+                } catch {
+                    sending = false;
+                    errorText = "❌ Connexion perdue, réessaie.";
+                    draw();
+                }
+                schedule();
+            }
+
+            $drawBtn.addEventListener("click", () => act("draw"));
+            $resignBtn.addEventListener("click", () => {
+                clearTimeout(confirmTimer);
+                if (!confirmResign) {
+                    // Premier clic : on demande confirmation (4 s)
+                    confirmResign = true;
+                    confirmTimer = setTimeout(() => {
+                        confirmResign = false;
+                        draw();
+                    }, 4000);
+                    return draw();
+                }
+                confirmResign = false;
+                act("resign");
+            });
 
             // ---------- Coup : promotion éventuelle ----------
             function tryMove(from, to) {

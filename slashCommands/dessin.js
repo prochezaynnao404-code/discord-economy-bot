@@ -145,18 +145,22 @@ function editorRows(state, prefix, extra = []) {
     ];
 }
 
-function editorPayload(state, { prefix, title, text = "", color = "Blurple", extra = [] }) {
+// web : page de dessin ouverte -> plus de menus, seulement les boutons de `extra` (dont le lien vers la page)
+function editorPayload(state, { prefix, title, text = "", color = "Blurple", extra = [], web = false }) {
+    const status = web
+        ? "🖌️ Dessine sur la page avec **Dessiner à la main** (souris ou doigt) : l'image ici suit tes traits."
+        : editorStatus(state);
     return {
         embeds: [
             new EmbedBuilder()
                 .setTitle(title)
                 .setColor(color)
-                .setDescription(`${text ? `${text}\n\n` : ""}${editorStatus(state)}`)
+                .setDescription(`${text ? `${text}\n\n` : ""}${status}`)
                 .setImage("attachment://dessin.png")
         ],
-        files: [new AttachmentBuilder(renderEditor(state), { name: "dessin.png" })],
+        files: [new AttachmentBuilder(renderEditor(state, web ? { showGuides: false } : {}), { name: "dessin.png" })],
         attachments: [],
-        components: editorRows(state, prefix, extra)
+        components: web ? [new ActionRowBuilder().addComponents(...extra)] : editorRows(state, prefix, extra)
     };
 }
 
@@ -275,17 +279,19 @@ async function runAtelier(opener, economy, userId, drawing = null) {
             title: `🎨 Atelier — ${art.name || "Sans titre"}${art.dirty ? " •" : ""}`,
             text,
             color: "Blurple",
-            extra: extra()
+            extra: extra(),
+            web: Boolean(web)
         });
 
-    const hand = web ? "\n🖌️ **Dessiner à la main** ouvre une vraie toile (souris ou doigt)." : "";
+    let intro;
+    if (drawing) intro = "Tu modifies ton œuvre. Pense à 💾 enregistrer.";
+    else if (web) intro = "Dessine sur la page, puis 💾 enregistre ton œuvre ici.";
+    else {
+        intro =
+            "Choisis une **ligne**, puis coche ses **cases** à colorier. Les **outils** tracent aussi traits, rectangles et cercles.";
+    }
     const res = await opener.reply({
-        ...view(
-            (drawing
-                ? "Tu modifies ton œuvre. Pense à 💾 enregistrer."
-                : "Choisis une **ligne**, puis coche ses **cases** à colorier. Les **outils** tracent aussi traits, rectangles et cercles.") +
-                hand
-        ),
+        ...view(intro),
         flags: EPHEMERAL,
         withResponse: true
     });
@@ -600,11 +606,10 @@ async function playRound(ctx, r) {
         editorPayload(state, {
             prefix: "pinceau",
             title: `🤫 Ton mot : ${entry.word.toUpperCase()}`,
-            text:
-                `${entry.category} · fais-le deviner à ${guesser.username} ! (pas de lettres ni de chiffres 😉)` +
-                (web ? "\n🖌️ **Dessiner à la main** : souris ou doigt, l'image publique suit tes traits." : ""),
+            text: `${entry.category} · fais-le deviner à ${guesser.username} ! (pas de lettres ni de chiffres 😉)`,
             color: "Green",
-            extra: web ? [handButton(web)] : []
+            extra: web ? [handButton(web)] : [],
+            web: Boolean(web)
         });
     const refreshEditor = throttle(() => {
         if (!finished) editorOpener?.editReply(editorView()).catch(() => {});

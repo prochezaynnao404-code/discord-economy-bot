@@ -129,6 +129,10 @@ module.exports = {
             ui: { view: defaultView(chess), selected: null, promotion: null, flip }
         };
 
+        // Avec une adresse publique, on joue (ou regarde) sur la page web : un seul bouton sur Discord.
+        // Sans adresse, les boutons de cases restent le seul moyen de jouer.
+        const web = webChessEnabled();
+
         const render = (s) => {
             const white = players[s.whiteIndex];
             const black = players[1 - s.whiteIndex];
@@ -151,7 +155,10 @@ module.exports = {
                 description += `\n\n👉 Au tour de ${players[s.turn].mention} (${s.chess.turn() === "w" ? "blancs" : "noirs"})`;
                 if (s.chess.inCheck()) description += " — **échec !**";
                 if (s.notice) description += `\n${s.notice}`;
-                if (!botTurn) {
+                if (web) {
+                    description +=
+                        "\n\n🌐 Clique sur **Échiquier web** : les joueurs y jouent, tout le monde peut regarder.";
+                } else if (!botTurn) {
                     if (s.ui.promotion) description += "\n\n👑 **Promotion** : choisis la nouvelle pièce.";
                     else if (s.ui.selected) {
                         description +=
@@ -165,13 +172,16 @@ module.exports = {
                 }
             }
 
-            const common = commonButtons(s, { vsBot, allowDraw: true });
-            if (webChessEnabled()) common.push(button("w_web", "🌐 Échiquier web", ButtonStyle.Primary));
             let components = [];
-            if (!s.result) {
+            if (!s.result && web) {
+                components = [
+                    new ActionRowBuilder().addComponents(button("w_web", "🌐 Échiquier web", ButtonStyle.Primary))
+                ];
+            } else if (!s.result) {
+                const common = commonButtons(s, { vsBot, allowDraw: true });
                 components = botTurn ? [new ActionRowBuilder().addComponents(...common)] : boardRows(s, common);
             }
-            const showZone = !s.result && !botTurn;
+            const showZone = !web && !s.result && !botTurn;
             const targets = showZone && s.ui.selected ? targetSquares(s.chess, s.ui.selected) : [];
 
             return {
@@ -208,15 +218,16 @@ module.exports = {
             return { handled: true };
         };
 
-        // Échiquier web : un lien secret par joueur humain, créé au premier clic
-        let game = null; // { externalMove } renvoyé par runTurnGame
-        const webSessions = new Map(); // index du joueur -> session
+        // Échiquier web : un lien secret par joueur humain, un lien commun aux spectateurs (index null)
+        let game = null; // { externalMove, resign, offerDraw } renvoyé par runTurnGame
+        const webSessions = new Map(); // index du joueur (ou null) -> session
         const webSession = (index) => {
             if (!webSessions.has(index)) {
+                const spectator = index === null;
                 webSessions.set(
                     index,
                     openChessSession({
-                        userId: players[index].id,
+                        userId: spectator ? null : players[index].id,
                         view: () =>
                             webView(state, index, players, {
                                 vsBot,
@@ -234,11 +245,38 @@ module.exports = {
                             // La page reçoit sa réponse d'abord, le bot réfléchit ensuite
                             setImmediate(() => game.externalMove());
                             return { ok: true };
-                        }
+                        },
+                        act: spectator
+                            ? null
+                            : async (action) => {
+                                  if (!game) return { error: "La partie démarre…" };
+                                  if (action === "draw" && vsBot) return { error: "Pas de nulle contre le bot." };
+                                  const r =
+                                      action === "resign" ? await game.resign(index) : await game.offerDraw(index);
+                                  return r ? { ok: true } : { error: "La partie est terminée." };
+                              }
                     })
                 );
             }
             return webSessions.get(index);
+        };
+
+        // Lien de la page, dans un message visible seulement par celui qui clique
+        const sendWebLink = (click, index) => {
+            const link = new ButtonBuilder()
+                .setStyle(ButtonStyle.Link)
+                .setURL(webSession(index).url)
+                .setLabel(index === null ? "Regarder la partie" : "Ouvrir l'échiquier")
+                .setEmoji(index === null ? "👀" : "♟️");
+            return click.reply({
+                content:
+                    index === null
+                        ? "👀 Suis la partie en direct sur l'échiquier web."
+                        : "🌐 Ton échiquier personnel : clique sur une pièce puis sur sa case (ou fais-la glisser). " +
+                          "Abandon et nulle sont aussi sur la page. **Ne partage pas ce lien.**",
+                components: [new ActionRowBuilder().addComponents(link)],
+                flags: EPHEMERAL
+            });
         };
 
         const message = await match.respond(render(state));
@@ -254,18 +292,7 @@ module.exports = {
                 const id = click.customId;
                 const ui = state.ui;
                 if (id === "w_web") {
-                    const link = new ButtonBuilder()
-                        .setStyle(ButtonStyle.Link)
-                        .setURL(webSession(index).url)
-                        .setLabel("Ouvrir l'échiquier")
-                        .setEmoji("♟️");
-                    await click.reply({
-                        content:
-                            "🌐 Ton échiquier personnel : clique sur une pièce puis sur sa case (ou fais-la glisser). " +
-                            "Le message Discord suit la partie. **Ne partage pas ce lien.**",
-                        components: [new ActionRowBuilder().addComponents(link)],
-                        flags: EPHEMERAL
-                    });
+                    await sendWebLink(click, index);
                     return { handled: true };
                 }
                 if (id.startsWith("t_q_")) {
@@ -287,6 +314,12 @@ module.exports = {
                 }
                 return { handled: true };
             },
+            // Les non-joueurs peuvent regarder la partie
+            onOutsider: (click) =>
+                (click.customId === "w_web" && web
+                    ? sendWebLink(click, null)
+                    : click.reply({ content: "❌ Tu ne participes pas à cette partie.", flags: EPHEMERAL })
+                ).catch(() => {}),
             async botPlay(s) {
                 const move = bestMove(s.chess, DEPTH[level]);
                 const played = s.chess.move(move);

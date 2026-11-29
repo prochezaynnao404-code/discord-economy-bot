@@ -170,7 +170,9 @@ Options :
 - botPlay(state) : fait jouer le bot (si vsBot)
 - allowDraw : bouton "Proposer nulle" en duel
 - onEnd(state) : appelé une fois la partie terminée
-Renvoie { externalMove() } : à appeler après un coup joué ailleurs (page web)
+- onOutsider(click) : clic d'un non-joueur (sinon refusé)
+Renvoie, pour jouer hors de Discord (page web) :
+{ externalMove() } après un coup déjà appliqué à state, resign(index), offerDraw(index)
 ==================================================
 */
 
@@ -190,7 +192,18 @@ function commonButtons(state, { vsBot, allowDraw }) {
 }
 
 async function runTurnGame(options) {
-    const { message, players, vsBot, idle = 5 * 60 * 1000, state, render, handle, botPlay, onEnd } = options;
+    const {
+        message,
+        players,
+        vsBot,
+        idle = 5 * 60 * 1000,
+        state,
+        render,
+        handle,
+        botPlay,
+        onEnd,
+        onOutsider
+    } = options;
     const finished = () => Boolean(state.result);
     const editPayload = (payload) => (payload.files ? { attachments: [], ...payload } : payload);
 
@@ -212,28 +225,45 @@ async function runTurnGame(options) {
         await message.edit(editPayload(render(state)));
     };
 
+    // Abandon et nulle : depuis Discord ou la page web. Renvoie "finished" | "offered" | null
+    const resign = async (index) => {
+        if (finished() || collector.ended) return null;
+        state.result = { winner: 1 - index, reason: `${players[index].name} a abandonné` };
+        await finish();
+        return "finished";
+    };
+    const offerDraw = async (index) => {
+        if (finished() || collector.ended || vsBot) return null;
+        if (state.drawOffer === 1 - index) {
+            state.result = { winner: null, reason: "nulle acceptée" };
+            await finish();
+            return "finished";
+        }
+        state.drawOffer = index;
+        state.notice = `🤝 ${players[index].name} propose la nulle.`;
+        return "offered";
+    };
+
     collector.on("collect", async (click) => {
         try {
             const index = players.findIndex((p) => p.id === click.user.id && !p.isBot);
             if (index === -1) {
+                if (onOutsider) return onOutsider(click);
                 return click.reply({ content: "❌ Tu ne participes pas à cette partie.", flags: EPHEMERAL });
             }
             if (finished()) return click.deferUpdate();
 
             // ----- Boutons communs -----
             if (click.customId === "g_resign") {
-                state.result = { winner: 1 - index, reason: `${players[index].name} a abandonné` };
                 await click.deferUpdate();
-                return finish();
+                return resign(index);
             }
             if (click.customId === "g_draw") {
                 if (state.drawOffer === 1 - index) {
-                    state.result = { winner: null, reason: "nulle acceptée" };
                     await click.deferUpdate();
-                    return finish();
+                    return offerDraw(index);
                 }
-                state.drawOffer = index;
-                state.notice = `🤝 ${players[index].name} propose la nulle.`;
+                await offerDraw(index);
                 return click.update(editPayload(render(state)));
             }
 
@@ -275,6 +305,17 @@ async function runTurnGame(options) {
 
     // Coup joué hors de Discord (page web), déjà appliqué à state
     return {
+        async resign(index) {
+            collector.resetTimer();
+            return resign(index);
+        },
+        async offerDraw(index) {
+            if (collector.ended) return null;
+            collector.resetTimer();
+            const r = await offerDraw(index);
+            if (r === "offered") await message.edit(editPayload(render(state))).catch(() => {});
+            return r;
+        },
         async externalMove() {
             if (collector.ended) return;
             collector.resetTimer();

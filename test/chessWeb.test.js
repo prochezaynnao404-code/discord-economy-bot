@@ -10,6 +10,7 @@ const {
     openChessSession,
     getChessSession,
     submitMove,
+    submitAction,
     expireChessSession,
     webChessEnabled
 } = require("../utils/chessSessions");
@@ -131,4 +132,35 @@ test("routes web : page, police, état, coup et erreurs", async (t) => {
     assert.strictEqual((await post({ from: "x" })).status, 400);
     assert.strictEqual((await post("{pas du json", true)).status, 400);
     assert.strictEqual((await fetch(`${base}/api/echecs/inconnu`)).status, 404);
+});
+
+test("spectateur : rien à jouer, côté blancs, nulle annoncée", () => {
+    const state = newState();
+    state.drawOffer = 1;
+    const view = webView(state, null, players);
+    assert.ok(view.spectator);
+    assert.strictEqual(view.color, "w");
+    assert.ok(!view.yourTurn && !view.canDraw);
+    assert.deepStrictEqual(view.moves, []);
+    assert.match(view.notice, /Bob propose la nulle/);
+    assert.match(webPlay(state, null, { from: "e2", to: "e4" }).error, /regardes/);
+    // Le joueur à qui on propose la nulle peut l'accepter
+    assert.ok(webView(state, 0, players).drawOffered);
+    assert.ok(!webView(state, 1, players).drawOffered);
+});
+
+test("actions : abandon et nulle transmis, refusés au spectateur", async () => {
+    const acts = [];
+    const player = openChessSession({
+        view: () => ({}),
+        play: () => ({ ok: true }),
+        act: async (a) => (acts.push(a), { ok: true })
+    });
+    const viewer = openChessSession({ view: () => ({}), play: () => ({ error: "non" }) });
+    assert.strictEqual((await submitAction(player.token, { action: "resign" })).status, "ok");
+    assert.strictEqual((await submitAction(player.token, { action: "draw" })).status, "ok");
+    assert.strictEqual((await submitAction(player.token, { action: "pirater" })).status, "invalid");
+    assert.strictEqual((await submitAction(viewer.token, { action: "resign" })).status, "refused");
+    assert.strictEqual((await submitAction("inconnu", { action: "resign" })).status, "expired");
+    assert.deepStrictEqual(acts, ["resign", "draw"]);
 });
