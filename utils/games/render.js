@@ -18,10 +18,11 @@ function attachment(canvas, name) {
 ÉCHIQUIER
 chess : instance chess.js, flip : vue côté noirs
 selected : case de la pièce choisie, targets : [{ square, capture }] ses coups possibles
+zone : cases montrées par les boutons (cadre autour), ex. ["a1", "d4"] = coins opposés
 ==================================================
 */
 
-function renderChess(chess, { flip = false, lastMove = null, selected = null, targets = [] } = {}) {
+function renderChess(chess, { flip = false, lastMove = null, selected = null, targets = [], zone = null } = {}) {
     const targetOf = new Map(targets.map((t) => [t.square, t]));
     const cell = 72;
     const margin = 28;
@@ -82,6 +83,26 @@ function renderChess(chess, { flip = false, lastMove = null, selected = null, ta
                 }
             }
         }
+    }
+
+    // Quart de l'échiquier affiché par les boutons
+    if (zone) {
+        const pos = (sq) => {
+            const fi = "abcdefgh".indexOf(sq[0]);
+            const rank = Number(sq[1]);
+            return { c: flip ? 7 - fi : fi, r: flip ? rank - 1 : 8 - rank };
+        };
+        const [a, b] = zone.map(pos);
+        const x = margin + Math.min(a.c, b.c) * cell;
+        const y = margin + Math.min(a.r, b.r) * cell;
+        const w = (Math.abs(a.c - b.c) + 1) * cell;
+        const h = (Math.abs(a.r - b.r) + 1) * cell;
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#5865f2";
+        ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
     }
 
     // Coordonnées

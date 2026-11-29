@@ -1,39 +1,64 @@
-const { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder } = require("discord.js");
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const { EmbedBuilder } = require("../utils/theme");
 const { Chess } = require("chess.js");
 
 const { setupMatch, runTurnGame, commonButtons, recordResult, resultText } = require("../utils/games/session");
 const { renderChess } = require("../utils/games/render");
 const { bestMove } = require("../utils/games/chessAi");
-const { pieceOptions, targetOptions, targetSquares, playOption, pieceLabel } = require("../utils/games/chessMenu");
+const {
+    QUADRANT_BY_ID,
+    PROMOTIONS,
+    GLYPHS,
+    defaultView,
+    boardModel,
+    clickSquare,
+    choosePromotion,
+    resetTurn,
+    pieceLabel,
+    targetSquares,
+    quadrantCorners
+} = require("../utils/games/chessButtons");
 
 const DEPTH = { facile: 1, normal: 2, difficile: 3 };
 
-// Menus du joueur : 1. la pièce, 2. sa case d'arrivée (jusqu'à 2 menus, une dame peut avoir 27 coups)
-function moveMenus(s) {
-    const rows = [
-        new ActionRowBuilder().addComponents(
-            new StringSelectMenuBuilder()
-                .setCustomId("t_from")
-                .setPlaceholder("1. Choisis une pièce")
-                .addOptions(pieceOptions(s.chess, s.selected))
+const STYLE = {
+    own: ButtonStyle.Secondary, // pièce jouable
+    selected: ButtonStyle.Primary, // pièce choisie
+    move: ButtonStyle.Success, // case d'arrivée libre
+    capture: ButtonStyle.Danger, // prise
+    idle: ButtonStyle.Secondary // rien à faire (désactivée)
+};
+
+const button = (id, label, style = ButtonStyle.Secondary) =>
+    new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
+
+// 5 rangées : quarts (ou promotion) + 4 rangées de cases ; Abandonner / Nulle en bout de rangée
+function boardRows(s, extras) {
+    const ui = s.ui;
+    const model = boardModel(s.chess, ui);
+
+    const first = ui.promotion
+        ? PROMOTIONS.map((p) =>
+              button(`t_promo_${p.piece}`, `${GLYPHS[s.chess.turn()][p.piece]} ${p.name}`, ButtonStyle.Primary)
+          )
+        : model.quadrants.map((q) =>
+              button(
+                  `t_q_${q.id}`,
+                  `${q.arrow} ${q.range}${q.count ? ` · ${q.count}` : ""}`,
+                  q.active ? ButtonStyle.Primary : ButtonStyle.Secondary
+              )
+          );
+    first.push(button("t_cancel", "✖").setDisabled(!ui.selected && !ui.promotion));
+
+    return [
+        new ActionRowBuilder().addComponents(first),
+        ...model.rows.map((line, i) =>
+            new ActionRowBuilder().addComponents(
+                ...line.map((c) => button(`t_sq_${c.square}`, c.label, STYLE[c.kind]).setDisabled(c.disabled)),
+                ...(extras[i] ? [extras[i]] : [])
+            )
         )
     ];
-    if (s.selected) {
-        const menus = targetOptions(s.chess, s.selected);
-        menus.forEach((options, i) => {
-            const part = menus.length > 1 ? ` (${i + 1}/${menus.length})` : "";
-            rows.push(
-                new ActionRowBuilder().addComponents(
-                    new StringSelectMenuBuilder()
-                        .setCustomId(`t_to_${i}`)
-                        .setPlaceholder(`2. Où va ${pieceLabel(s.chess, s.selected)} ?${part}`)
-                        .addOptions(options)
-                )
-            );
-        });
-    }
-    return rows;
 }
 
 function checkEnd(state) {
@@ -48,6 +73,7 @@ function checkEnd(state) {
 }
 
 module.exports = {
+    boardRows, // exporté pour les tests
     data: new SlashCommandBuilder()
         .setName("echecs")
         .setDescription("Jouer aux échecs contre un joueur ou contre le bot")
@@ -86,17 +112,19 @@ module.exports = {
             whiteIndex = humanWhite ? 0 : 1;
         }
 
+        // Vue de l'échiquier : celle du joueur humain contre le bot, sinon celle des blancs
+        const flip = vsBot && whiteIndex === 1;
+        const chess = new Chess();
         const state = {
-            chess: new Chess(),
+            chess,
             whiteIndex,
             turn: whiteIndex,
             lastMove: null,
-            selected: null, // case de la pièce choisie dans le premier menu
             result: null,
-            notice: null
+            notice: null,
+            // Boutons : quart affiché, pièce choisie, promotion en attente
+            ui: { view: defaultView(chess), selected: null, promotion: null, flip }
         };
-        // Vue de l'échiquier : celle du joueur humain contre le bot, sinon celle des blancs
-        const flip = vsBot && whiteIndex === 1;
 
         const render = (s) => {
             const white = players[s.whiteIndex];
@@ -109,6 +137,7 @@ module.exports = {
                     return n % 2 === 0 ? `${n / 2 + 1}. ${m}` : m;
                 })
                 .join(" ");
+            const botTurn = vsBot && players[s.turn].isBot;
 
             let description = `⬜ **${white.name}** vs ⬛ **${black.name}**`;
             if (vsBot) description += ` (bot ${level})`;
@@ -119,20 +148,27 @@ module.exports = {
                 description += `\n\n👉 Au tour de ${players[s.turn].mention} (${s.chess.turn() === "w" ? "blancs" : "noirs"})`;
                 if (s.chess.inCheck()) description += " — **échec !**";
                 if (s.notice) description += `\n${s.notice}`;
-                description += s.selected
-                    ? `\n\nPièce choisie : **${pieceLabel(s.chess, s.selected)}**. Choisis sa case d'arrivée.`
-                    : "\n\n_Choisis une pièce dans le menu, puis sa case d'arrivée._";
+                if (!botTurn) {
+                    if (s.ui.promotion) description += "\n\n👑 **Promotion** : choisis la nouvelle pièce.";
+                    else if (s.ui.selected) {
+                        description +=
+                            `\n\nPièce choisie : **${pieceLabel(s.chess, s.ui.selected)}**. ` +
+                            "Clique sur une case 🟩 (🟥 = prise). Les chiffres des ↖ ↗ ↙ ↘ = coups dans ce quart.";
+                    } else {
+                        description +=
+                            "\n\n_Clique sur ta pièce, puis sur sa case d'arrivée. " +
+                            "Les boutons montrent le quart encadré : change avec ↖ ↗ ↙ ↘._";
+                    }
+                }
             }
 
-            // Pendant que le bot réfléchit, pas de menu (il proposerait ses pièces)
-            const botTurn = vsBot && players[s.turn].isBot;
-            const components = s.result
-                ? []
-                : [
-                      ...(botTurn ? [] : moveMenus(s)),
-                      new ActionRowBuilder().addComponents(...commonButtons(s, { vsBot, allowDraw: true }))
-                  ];
-            const targets = s.selected && !s.result ? targetSquares(s.chess, s.selected) : [];
+            const common = commonButtons(s, { vsBot, allowDraw: true });
+            let components = [];
+            if (!s.result) {
+                components = botTurn ? [new ActionRowBuilder().addComponents(...common)] : boardRows(s, common);
+            }
+            const showZone = !s.result && !botTurn;
+            const targets = showZone && s.ui.selected ? targetSquares(s.chess, s.ui.selected) : [];
 
             return {
                 embeds: [
@@ -142,9 +178,30 @@ module.exports = {
                         .setDescription(description)
                         .setImage("attachment://echiquier.png")
                 ],
-                files: [renderChess(s.chess, { flip, lastMove: s.lastMove, selected: s.selected, targets })],
+                files: [
+                    renderChess(s.chess, {
+                        flip,
+                        lastMove: s.lastMove,
+                        selected: showZone ? s.ui.selected : null,
+                        targets,
+                        zone: showZone ? quadrantCorners(s.ui.view) : null
+                    })
+                ],
                 components
             };
+        };
+
+        // Coup joué (par un clic) : fin de tour
+        const played = (move, click) => {
+            state.lastMove = move;
+            state.notice = null;
+            checkEnd(state);
+            resetTurn(state.chess, state.ui, move);
+            return { played: true, ack: click };
+        };
+        const redraw = async (click) => {
+            await click.update({ attachments: [], ...render(state) });
+            return { handled: true };
         };
 
         const message = await match.respond(render(state));
@@ -157,30 +214,33 @@ module.exports = {
             idle: 10 * 60 * 1000,
             render,
             async handle(click) {
-                // 1. Pièce choisie : on affiche ses cases d'arrivée (sur l'échiquier et dans le 2e menu)
-                if (click.customId === "t_from") {
-                    const square = click.values[0];
-                    state.selected = state.chess.moves({ square, verbose: true }).length ? square : null;
-                    await click.update({ attachments: [], ...render(state) });
-                    return { handled: true };
+                const id = click.customId;
+                const ui = state.ui;
+                if (id.startsWith("t_q_")) {
+                    if (QUADRANT_BY_ID[id.slice(4)]) ui.view = id.slice(4);
+                    return redraw(click);
                 }
-                // 2. Case d'arrivée choisie : on joue le coup
-                if (click.customId.startsWith("t_to_")) {
-                    const move = playOption(state.chess, click.values[0]);
-                    state.selected = null;
-                    if (!move) return { error: "Ce coup n'est plus possible, choisis à nouveau.", ack: click };
-                    state.lastMove = move;
-                    state.notice = null;
-                    checkEnd(state);
-                    return { played: true, ack: click };
+                if (id === "t_cancel") {
+                    ui.selected = null;
+                    ui.promotion = null;
+                    return redraw(click);
+                }
+                if (id.startsWith("t_sq_")) {
+                    const r = clickSquare(state.chess, ui, id.slice(5));
+                    return r.type === "move" ? played(r.move, click) : redraw(click);
+                }
+                if (id.startsWith("t_promo_")) {
+                    const r = choosePromotion(state.chess, ui, id.slice(8));
+                    return r.type === "move" ? played(r.move, click) : redraw(click);
                 }
                 return { handled: true };
             },
             async botPlay(s) {
                 const move = bestMove(s.chess, DEPTH[level]);
-                s.chess.move(move);
-                s.lastMove = move;
+                const played = s.chess.move(move);
+                s.lastMove = played;
                 checkEnd(s);
+                resetTurn(s.chess, s.ui, played);
             },
             onEnd: (s) => recordResult(interaction.client.economy, "echecs", { players, vsBot, state: s })
         });
