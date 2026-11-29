@@ -73,7 +73,7 @@ module.exports = {
             }
 
             // Trop bu au bar : on peut rater son service
-            const drunk = ivresseState(economy.getIvresse(userId));
+            const drunk = ivresseState(economy.bar.getIvresse(userId));
             if (drunk.workFail > 0 && Math.random() < drunk.workFail) {
                 return msg.reply(
                     `${drunk.emoji} Tu es **${drunk.label.toLowerCase()}** : tu t'es endormi au travail. Pas de salaire cette fois.\n` +
@@ -86,7 +86,7 @@ module.exports = {
             if (job) gain = Math.floor(gain * (1 + BUSINESS.WORK_BONUS));
             gain = applyBonus(gain, level);
             const beforeDrink = gain;
-            gain = economy.drinkBoost(userId, "gains", gain);
+            gain = economy.bar.drinkBoost(userId, "gains", gain);
             economy.addMoney(userId, gain);
 
             // Une part en plus (non retirée à l'employé) va au coffre de l'entreprise

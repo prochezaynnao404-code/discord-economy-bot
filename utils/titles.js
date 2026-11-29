@@ -396,7 +396,7 @@ function titleContext(economy, userId) {
         likes: economy.drawing.likesReceived(userId),
         drawGuesses: user.drawGuesses,
         drawBest: user.drawBest,
-        adventBest: economy.adventBest(userId)
+        adventBest: economy.advent.adventBest(userId)
     };
 }
 

@@ -18,7 +18,7 @@ function todayOf(state) {
 
 // Image + embed du calendrier
 async function calendarView(economy, user, state) {
-    const doors = economy.getAdventDoors(user.id, state.year);
+    const doors = economy.advent.getAdventDoors(user.id, state.year);
     const openedToday = state.phase === "ouvert" && doors.some((d) => d.day === state.day);
 
     let subtitle;
@@ -95,7 +95,7 @@ module.exports = {
         const state = calendarState();
 
         if (interaction.options.getSubcommand() === "classement") {
-            const top = economy.topAdvent(state.year, 10);
+            const top = economy.advent.topAdvent(state.year, 10);
             return interaction.reply({
                 embeds: [
                     new EmbedBuilder()
@@ -117,7 +117,8 @@ module.exports = {
         // Le rendu de l'image peut dépasser les 3 s accordées par Discord
         await interaction.deferReply(state.phase === "avant" ? { flags: EPHEMERAL } : {});
         const canOpen =
-            state.phase === "ouvert" && !economy.getAdventDoors(user.id, state.year).some((d) => d.day === state.day);
+            state.phase === "ouvert" &&
+            !economy.advent.getAdventDoors(user.id, state.year).some((d) => d.day === state.day);
 
         const message = await interaction.editReply({
             ...(await calendarView(economy, user, state)),
@@ -144,7 +145,7 @@ module.exports = {
                     });
                 }
                 const { level } = economy.getUser(user.id);
-                const result = economy.openAdventDoor(user.id, state.year, state.day, {
+                const result = economy.advent.openAdventDoor(user.id, state.year, state.day, {
                     multiplier: 1 + levelBonus(level)
                 });
                 if (!result.ok) {

@@ -25,7 +25,7 @@ function ivresseText(drink) {
 }
 
 function menuEmbed(economy, userId) {
-    const level = economy.getIvresse(userId);
+    const level = economy.bar.getIvresse(userId);
     const state = ivresseState(level);
     const wallet = economy.getUser(userId).money;
     return new EmbedBuilder()
@@ -143,7 +143,7 @@ module.exports = {
             const target = interaction.options.getUser("joueur");
             const key = interaction.options.getString("boisson");
             if (target.bot) return interaction.reply({ content: "❌ Les bots ne boivent pas.", flags: EPHEMERAL });
-            const result = economy.buyDrink(buyer.id, target.id, key);
+            const result = economy.bar.buyDrink(buyer.id, target.id, key);
             const { ok, text } = orderResult(result, DRINKS[key], buyer, target);
             return interaction.reply({
                 content: text,
@@ -155,9 +155,9 @@ module.exports = {
         if (sub === "effets") {
             const target = interaction.options.getUser("joueur") || buyer;
             const user = economy.getUser(target.id);
-            const level = economy.getIvresse(target.id);
+            const level = economy.bar.getIvresse(target.id);
             const state = ivresseState(level);
-            const effects = economy.getDrinkEffects(target.id);
+            const effects = economy.bar.getDrinkEffects(target.id);
             return interaction.reply({
                 embeds: [
                     new EmbedBuilder()
@@ -197,7 +197,7 @@ module.exports = {
         }
 
         if (sub === "classement") {
-            const top = economy.topDrinkers(10);
+            const top = economy.bar.topDrinkers(10);
             return interaction.reply({
                 embeds: [
                     new EmbedBuilder()
@@ -230,7 +230,7 @@ module.exports = {
                     return i.reply({ content: "❌ Ouvre ta propre carte avec `/bar menu`.", flags: EPHEMERAL });
                 }
                 const key = i.values[0];
-                const result = economy.buyDrink(buyer.id, buyer.id, key);
+                const result = economy.bar.buyDrink(buyer.id, buyer.id, key);
                 const { ok, text } = orderResult(result, DRINKS[key], buyer, buyer);
                 if (!ok) return i.reply({ content: text, flags: EPHEMERAL });
                 await i.update({ embeds: [menuEmbed(economy, buyer.id)], components: [menuRow()] });

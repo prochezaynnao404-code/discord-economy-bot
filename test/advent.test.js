@@ -36,30 +36,30 @@ test("ticket d'or et bonus de niveau", () => {
 
 test("une case ne s'ouvre qu'une fois et paie le joueur", () => {
     const eco = new Economy(":memory:");
-    const r = eco.openAdventDoor("a", 2026, 5, NO_GOLD);
+    const r = eco.advent.openAdventDoor("a", 2026, 5, NO_GOLD);
     assert.ok(r.ok);
     assert.strictEqual(eco.getUser("a").money, doorContent(5).money);
-    assert.strictEqual(eco.openAdventDoor("a", 2026, 5, NO_GOLD).ok, false);
+    assert.strictEqual(eco.advent.openAdventDoor("a", 2026, 5, NO_GOLD).ok, false);
     assert.strictEqual(eco.getUser("a").money, doorContent(5).money);
     // Autre année : nouvelle case
-    assert.ok(eco.openAdventDoor("a", 2027, 5, NO_GOLD).ok);
-    assert.strictEqual(eco.getAdventDoors("a", 2026).length, 1);
+    assert.ok(eco.advent.openAdventDoor("a", 2027, 5, NO_GOLD).ok);
+    assert.strictEqual(eco.advent.getAdventDoors("a", 2026).length, 1);
 });
 
 test("hotte complète et titres à 24/24", () => {
     const eco = new Economy(":memory:");
     let last;
-    for (let day = 1; day <= 24; day++) last = eco.openAdventDoor("a", 2026, day, NO_GOLD);
+    for (let day = 1; day <= 24; day++) last = eco.advent.openAdventDoor("a", 2026, day, NO_GOLD);
     assert.ok(last.full);
     assert.strictEqual(last.money, doorContent(24).money + ADVENT.FULL_BONUS);
-    assert.strictEqual(eco.adventBest("a"), 24);
+    assert.strictEqual(eco.advent.adventBest("a"), 24);
     const ids = syncTitles(eco, "a").map((t) => t.id);
     assert.ok(ids.includes("lutin") && ids.includes("perenoel"));
-    assert.strictEqual(eco.topAdvent(2026)[0].doors, 24);
+    assert.strictEqual(eco.advent.topAdvent(2026)[0].doors, 24);
 });
 
 test("pas de hotte complète s'il manque une case", () => {
     const eco = new Economy(":memory:");
-    for (let day = 2; day <= 23; day++) eco.openAdventDoor("a", 2026, day, NO_GOLD);
-    assert.strictEqual(eco.openAdventDoor("a", 2026, 24, NO_GOLD).full, false);
+    for (let day = 2; day <= 23; day++) eco.advent.openAdventDoor("a", 2026, day, NO_GOLD);
+    assert.strictEqual(eco.advent.openAdventDoor("a", 2026, 24, NO_GOLD).full, false);
 });

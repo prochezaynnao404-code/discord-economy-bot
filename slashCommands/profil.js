@@ -59,7 +59,7 @@ function badgesFor(economy, data, rank, business) {
     if (data.heistsWon >= 5) badges.push({ label: "Braqueur", color: BADGE_COLORS.red });
     if (economy.getJail(data.userId)) badges.push({ label: "En prison", color: BADGE_COLORS.red });
 
-    const drunk = ivresseState(economy.getIvresse(data.userId));
+    const drunk = ivresseState(economy.bar.getIvresse(data.userId));
     if (drunk.workFail > 0) badges.push({ label: drunk.label, color: BADGE_COLORS.red });
     return badges;
 }

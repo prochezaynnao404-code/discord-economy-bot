@@ -5,8 +5,8 @@ const Database = require("better-sqlite3");
 const { xpForLevel, levelFromTotal } = require("./levels");
 const { BusinessRepo, migrateBusiness } = require("./db/business");
 const { DrawingRepo, migrateDrawing } = require("./db/drawing");
-const { DRINKS, IVRESSE, currentIvresse } = require("./bar");
-const { doorReward } = require("./advent");
+const { BarRepo, migrateBar } = require("./db/bar");
+const { AdventRepo, migrateAdvent } = require("./db/advent");
 
 // Colonnes de la table users : ajoutées automatiquement si elles manquent
 const USER_COLUMNS = {
@@ -84,6 +84,8 @@ function migrate(db) {
 
     migrateBusiness(db);
     migrateDrawing(db);
+    migrateBar(db);
+    migrateAdvent(db);
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS inventory (
@@ -130,24 +132,6 @@ function migrate(db) {
             unlockedAt INTEGER NOT NULL,
             PRIMARY KEY (userId, titleId)
         );
-        CREATE TABLE IF NOT EXISTS drink_effects (
-            userId TEXT NOT NULL,
-            effect TEXT NOT NULL,
-            value REAL NOT NULL,
-            expiresAt INTEGER NOT NULL,
-            drink TEXT NOT NULL,
-            PRIMARY KEY (userId, effect)
-        );
-        CREATE TABLE IF NOT EXISTS advent_doors (
-            userId TEXT NOT NULL,
-            year INTEGER NOT NULL,
-            day INTEGER NOT NULL,
-            money INTEGER NOT NULL,
-            xp INTEGER NOT NULL,
-            golden INTEGER NOT NULL DEFAULT 0,
-            openedAt INTEGER NOT NULL,
-            PRIMARY KEY (userId, year, day)
-        );
         CREATE INDEX IF NOT EXISTS idx_users_money ON users(money DESC);
         CREATE INDEX IF NOT EXISTS idx_users_level ON users(level DESC, xp DESC);
     `);
@@ -163,6 +147,8 @@ class Economy {
         migrate(this.db);
         this.business = new BusinessRepo(this.db, this);
         this.drawing = new DrawingRepo(this.db, this);
+        this.bar = new BarRepo(this.db, this);
+        this.advent = new AdventRepo(this.db, this);
     }
 
     // ---------- Utilisateurs ----------
@@ -355,78 +341,6 @@ class Economy {
         return above + 1;
     }
 
-    // ---------- Bar ----------
-
-    getIvresse(userId, now = Date.now()) {
-        const user = this.findUser(userId);
-        return user ? currentIvresse(user.ivresse, user.ivresseAt, now) : 0;
-    }
-
-    getDrinkEffects(userId, now = Date.now()) {
-        return this.db
-            .prepare("SELECT * FROM drink_effects WHERE userId = ? AND expiresAt > ? ORDER BY effect")
-            .all(userId, now);
-    }
-
-    // Applique les bonus de boisson actifs à un montant (type : "gains" ou "xp")
-    drinkBoost(userId, type, amount, now = Date.now()) {
-        const row = this.db
-            .prepare("SELECT value FROM drink_effects WHERE userId = ? AND effect = ? AND expiresAt > ?")
-            .get(userId, type, now);
-        return row ? Math.floor((amount * (100 + Math.round(row.value * 100))) / 100) : amount;
-    }
-
-    // buyerId paie, targetId boit (identiques si on commande pour soi)
-    // status : "ok" | "money" | "drunk"
-    buyDrink(buyerId, targetId, key, now = Date.now()) {
-        const drink = DRINKS[key];
-        if (!drink) throw new Error(`Boisson invalide : ${key}`);
-        return this.db.transaction(() => {
-            const target = this.getUser(targetId);
-            const before = currentIvresse(target.ivresse, target.ivresseAt, now);
-            if (drink.ivresse > 0 && before >= IVRESSE.MAX) return { status: "drunk", ivresse: before };
-            if (!this.takeMoney(buyerId, drink.price)) return { status: "money" };
-
-            const find = this.db.prepare(
-                "SELECT * FROM drink_effects WHERE userId = ? AND effect = ? AND expiresAt > ?"
-            );
-            const save = this.db.prepare(
-                `INSERT INTO drink_effects (userId, effect, value, expiresAt, drink) VALUES (?, ?, ?, ?, ?)
-                 ON CONFLICT(userId, effect) DO UPDATE SET value = excluded.value,
-                 expiresAt = excluded.expiresAt, drink = excluded.drink`
-            );
-            const effects = [];
-            for (const [effect, value] of Object.entries(drink.effects)) {
-                const active = find.get(targetId, effect, now);
-                const expiresAt = now + drink.duration;
-                if (active && active.value > value) {
-                    // Un effet plus fort est déjà actif : on le garde
-                    effects.push({ effect, value: active.value, expiresAt: active.expiresAt, kept: active.drink });
-                    continue;
-                }
-                const finalExpiry =
-                    active && active.value === value ? Math.max(active.expiresAt, expiresAt) : expiresAt;
-                save.run(targetId, effect, value, finalExpiry, key);
-                effects.push({ effect, value, expiresAt: finalExpiry, kept: null });
-            }
-
-            const ivresse = Math.max(0, before + drink.ivresse);
-            this.db
-                .prepare("UPDATE users SET ivresse = ?, ivresseAt = ?, drinks = drinks + 1 WHERE userId = ?")
-                .run(ivresse, now, targetId);
-            if (buyerId !== targetId) {
-                this.db.prepare("UPDATE users SET drinksOffered = drinksOffered + 1 WHERE userId = ?").run(buyerId);
-            }
-            return { status: "ok", effects, ivresse, before };
-        })();
-    }
-
-    topDrinkers(limit = 10) {
-        return this.db
-            .prepare("SELECT userId, drinks, drinksOffered FROM users WHERE drinks > 0 ORDER BY drinks DESC LIMIT ?")
-            .all(limit);
-    }
-
     // ---------- Titres ----------
 
     getUnlockedTitles(userId) {
@@ -538,56 +452,6 @@ class Economy {
                     "ORDER BY heistLoot DESC, heistsWon DESC LIMIT ?"
             )
             .all(limit);
-    }
-
-    // ---------- Calendrier de l'Avent ----------
-
-    getAdventDoors(userId, year) {
-        return this.db
-            .prepare(
-                "SELECT day, money, xp, golden, openedAt FROM advent_doors WHERE userId = ? AND year = ? ORDER BY day"
-            )
-            .all(userId, year);
-    }
-
-    // Ouvre la case `day` de l'année `year`. Renvoie { ok: false } si elle est déjà ouverte.
-    openAdventDoor(userId, year, day, { multiplier = 1, roll = Math.random() } = {}, now = Date.now()) {
-        return this.db.transaction(() => {
-            this.ensureUser(userId);
-            const opened = this.db
-                .prepare("SELECT COUNT(*) AS n FROM advent_doors WHERE userId = ? AND year = ?")
-                .get(userId, year).n;
-            const reward = doorReward(day, { multiplier, roll, opened });
-            const insert = this.db
-                .prepare(
-                    "INSERT OR IGNORE INTO advent_doors (userId, year, day, money, xp, golden, openedAt) VALUES (?, ?, ?, ?, ?, ?, ?)"
-                )
-                .run(userId, year, day, reward.money, reward.xp, reward.golden ? 1 : 0, now);
-            if (insert.changes === 0) return { ok: false };
-            this.addMoney(userId, reward.money);
-            const level = this.addXp(userId, reward.xp);
-            return { ok: true, ...reward, opened: opened + 1, level };
-        })();
-    }
-
-    // Meilleur nombre de cases ouvertes sur une même année (pour les titres)
-    adventBest(userId) {
-        return (
-            this.db
-                .prepare(
-                    "SELECT COUNT(*) AS n FROM advent_doors WHERE userId = ? GROUP BY year ORDER BY n DESC LIMIT 1"
-                )
-                .get(userId)?.n ?? 0
-        );
-    }
-
-    topAdvent(year, limit = 10) {
-        return this.db
-            .prepare(
-                `SELECT userId, COUNT(*) AS doors, SUM(money) AS money FROM advent_doors WHERE year = ?
-                 GROUP BY userId ORDER BY doors DESC, money DESC LIMIT ?`
-            )
-            .all(year, limit);
     }
 
     // ---------- Inventaire ----------
