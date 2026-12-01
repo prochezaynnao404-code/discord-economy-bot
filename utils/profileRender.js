@@ -349,4 +349,15 @@ async function renderProfile(data) {
     return canvas.encode("png");
 }
 
-module.exports = { renderProfile };
+module.exports = {
+    renderProfile,
+    // Réutilisés par la carte d'entreprise (utils/businessRender.js)
+    getIcons,
+    nf,
+    rgba,
+    lighten,
+    roundRect,
+    text,
+    drawBadges,
+    drawTile
+};

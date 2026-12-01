@@ -1,0 +1,859 @@
+<!doctype html>
+<html lang="fr">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="robots" content="noindex" />
+        <meta name="referrer" content="no-referrer" />
+        <meta name="theme-color" content="#1e1f24" />
+        <title>Usine</title>
+        <style>
+            :root {
+                --bg: #1e1f24;
+                --panel: #2a2b31;
+                --panel-2: #33343b;
+                --text: #f4efe6;
+                --muted: #a3acbd;
+                --accent: #5b8def;
+                --on-accent: #fff;
+                --ok: #43b581;
+                --warn: #f7c948;
+                --err: #ff7377;
+                --radius: 14px;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            [hidden] {
+                display: none !important;
+            }
+            body {
+                margin: 0;
+                background: var(--bg);
+                color: var(--text);
+                font:
+                    15px/1.4 system-ui,
+                    -apple-system,
+                    "Segoe UI",
+                    Roboto,
+                    sans-serif;
+                -webkit-tap-highlight-color: transparent;
+            }
+            main {
+                max-width: 860px;
+                margin: 0 auto;
+                padding: 12px 12px 32px;
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+            header,
+            .row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+            }
+            h1 {
+                font-size: 19px;
+                margin: 0;
+                overflow-wrap: anywhere;
+            }
+            h2 {
+                font-size: 16px;
+                margin: 0;
+            }
+            .sub {
+                color: var(--muted);
+                font-size: 13px;
+                overflow-wrap: anywhere;
+            }
+            .status {
+                flex: none;
+                font-size: 12px;
+                font-weight: 600;
+                padding: 5px 10px;
+                border-radius: 999px;
+                background: var(--panel);
+                color: var(--muted);
+            }
+            .status.ok {
+                color: var(--ok);
+            }
+            .status.err {
+                color: var(--err);
+            }
+            .panel {
+                background: var(--panel);
+                border-radius: var(--radius);
+                padding: 14px;
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+            }
+            button {
+                font: inherit;
+                color: var(--text);
+                background: var(--panel-2);
+                border: 0;
+                border-radius: 10px;
+                cursor: pointer;
+            }
+            button:focus-visible {
+                outline: 3px solid var(--warn);
+                outline-offset: 2px;
+            }
+            button:disabled {
+                cursor: default;
+            }
+
+            /* ---------- Compteur ---------- */
+            .counter {
+                text-align: center;
+            }
+            .counter strong {
+                display: block;
+                font-size: clamp(34px, 9vw, 52px);
+                line-height: 1.1;
+                font-variant-numeric: tabular-nums;
+            }
+
+            /* ---------- Presse et tapis roulant ---------- */
+            .press {
+                --stroke: 34px;
+                position: relative;
+                display: block;
+                width: 100%;
+                height: 330px;
+                overflow: hidden;
+                border-radius: var(--radius);
+                background:
+                    linear-gradient(rgba(16, 18, 26, 0.35), rgba(16, 18, 26, 0.8)),
+                    repeating-linear-gradient(90deg, transparent 0 78px, rgba(255, 255, 255, 0.05) 78px 80px),
+                    var(--accent);
+                touch-action: manipulation;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            .beam {
+                position: absolute;
+                inset: 0 0 auto;
+                height: 26px;
+                background: repeating-linear-gradient(-45deg, #f7c948 0 16px, #24252b 16px 32px);
+                box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+                z-index: 2;
+            }
+            .ram {
+                position: absolute;
+                left: 50%;
+                top: 0;
+                width: 168px;
+                margin-left: -84px;
+                transition: transform 0.16s ease-out;
+            }
+            .press.down .ram {
+                transform: translateY(var(--stroke));
+                transition-duration: 0.04s;
+            }
+            .piston {
+                width: 34px;
+                height: 62px;
+                margin: 0 auto;
+                background: linear-gradient(90deg, #6f7787, #dfe4ee 45%, #6f7787);
+            }
+            .plate {
+                padding: 10px;
+                border-radius: 22px 22px 10px 10px;
+                background: linear-gradient(#4b5160, #2c303b);
+                border-bottom: 10px solid #9aa3b5;
+                box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+            }
+            .plate img {
+                display: block;
+                width: 148px;
+                height: 148px;
+                object-fit: contain;
+                border-radius: 14px;
+                background: #14161d;
+                pointer-events: none;
+            }
+            .belt {
+                position: absolute;
+                inset: auto 0 0;
+                height: 40px;
+                background: repeating-linear-gradient(90deg, #14161d 0 34px, #2b2f3a 34px 40px);
+                border-top: 6px solid #6f7787;
+                animation: roll 0.9s linear infinite;
+            }
+            @keyframes roll {
+                to {
+                    background-position-x: 40px;
+                }
+            }
+            .crate {
+                position: absolute;
+                left: 50%;
+                bottom: 40px;
+                width: 46px;
+                height: 38px;
+                margin-left: -23px;
+                border-radius: 5px;
+                border: 3px solid #8a5a2b;
+                background: linear-gradient(90deg, transparent 42%, #e8d3a6 42% 58%, transparent 58%), #c98d4b;
+                pointer-events: none;
+                animation: ride 1.5s linear forwards;
+            }
+            @keyframes ride {
+                0% {
+                    transform: scale(1.15, 0.6);
+                    transform-origin: bottom;
+                }
+                10% {
+                    transform: none;
+                }
+                100% {
+                    transform: translateX(min(60vw, 480px));
+                }
+            }
+            .gain {
+                position: absolute;
+                top: 130px;
+                z-index: 3;
+                font-weight: 800;
+                font-size: 20px;
+                color: #fff;
+                text-shadow: 0 2px 6px #000;
+                pointer-events: none;
+                animation: rise 0.9s ease-out forwards;
+            }
+            @keyframes rise {
+                to {
+                    transform: translateY(-80px);
+                    opacity: 0;
+                }
+            }
+
+            /* ---------- Jauges ---------- */
+            .gauge {
+                height: 12px;
+                border-radius: 999px;
+                background: rgba(255, 255, 255, 0.09);
+                overflow: hidden;
+            }
+            .gauge > div {
+                height: 100%;
+                width: 100%;
+                transform-origin: left;
+                transform: scaleX(0);
+                background: var(--accent);
+            }
+            #cadence-fill {
+                background: linear-gradient(90deg, var(--ok), var(--warn) 60%, #f2545b);
+            }
+            .columns {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+                gap: 12px;
+            }
+
+            .sell {
+                background: var(--ok);
+                color: #10231a;
+                min-height: 48px;
+                padding: 8px 14px;
+                font-weight: 700;
+            }
+            .sell:disabled {
+                background: var(--panel-2);
+                color: var(--muted);
+            }
+
+            /* ---------- Machines ---------- */
+            .toggle {
+                display: flex;
+                gap: 4px;
+            }
+            .toggle button {
+                min-width: 48px;
+                height: 40px;
+            }
+            .toggle button[aria-pressed="true"] {
+                background: var(--accent);
+                color: var(--on-accent);
+            }
+            .machines {
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+                gap: 8px;
+            }
+            .machine {
+                display: grid;
+                grid-template-columns: auto 1fr auto;
+                align-items: center;
+                gap: 2px 12px;
+                min-height: 76px;
+                padding: 10px 12px;
+                text-align: left;
+                border: 2px solid transparent;
+            }
+            .machine.ready {
+                border-color: var(--accent);
+            }
+            .machine.ready:hover {
+                filter: brightness(1.15);
+            }
+            .machine:not(.ready) .emoji {
+                filter: grayscale(0.8);
+                opacity: 0.6;
+            }
+            .machine .emoji {
+                grid-row: span 3;
+                font-size: 30px;
+            }
+            .machine .owned {
+                grid-row: span 3;
+                font-size: 24px;
+                font-weight: 800;
+                color: var(--muted);
+            }
+            .machine .name {
+                font-weight: 700;
+            }
+            .machine .cost {
+                font-size: 13px;
+                color: var(--muted);
+            }
+            .machine.ready .cost {
+                color: var(--warn);
+            }
+            ol {
+                margin: 0;
+                padding: 0;
+                list-style: none;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+            li {
+                display: flex;
+                justify-content: space-between;
+                gap: 12px;
+                overflow-wrap: anywhere;
+            }
+            li.you {
+                color: var(--warn);
+                font-weight: 700;
+            }
+            li span:last-child {
+                flex: none;
+            }
+
+            .toast {
+                position: fixed;
+                left: 50%;
+                bottom: 20px;
+                transform: translateX(-50%);
+                width: max-content;
+                max-width: calc(100vw - 32px);
+                padding: 12px 18px;
+                border-radius: 12px;
+                background: #f4efe6;
+                color: #1e1f24;
+                font-weight: 600;
+                box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+                z-index: 5;
+            }
+            .overlay {
+                position: fixed;
+                inset: 0;
+                background: rgba(15, 16, 20, 0.94);
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                padding: 24px;
+                text-align: center;
+                z-index: 10;
+            }
+            .overlay p {
+                max-width: 360px;
+                color: var(--muted);
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .belt,
+                .crate {
+                    animation: none;
+                }
+                .crate {
+                    display: none;
+                }
+                .ram {
+                    transition: none;
+                }
+                .press {
+                    --stroke: 6px;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main id="main">
+            <header>
+                <div>
+                    <h1 id="name">Chargement…</h1>
+                    <div class="sub" id="slogan"></div>
+                </div>
+                <span class="status" id="status" role="status">…</span>
+            </header>
+
+            <div class="counter">
+                <strong id="crates">0</strong>
+                <span class="sub">caisses en stock · <span id="rates"></span></span>
+            </div>
+
+            <button class="press" id="press" aria-label="Actionner la presse pour fabriquer des caisses">
+                <span class="beam"></span>
+                <span class="ram">
+                    <span class="piston" style="display: block"></span>
+                    <span class="plate" style="display: block"><img id="logo" alt="" draggable="false" /></span>
+                </span>
+                <span class="belt"></span>
+            </button>
+
+            <div class="columns">
+                <section class="panel">
+                    <div class="row">
+                        <h2>🔥 Cadence</h2>
+                        <strong id="cadence">×1</strong>
+                    </div>
+                    <div class="gauge"><div id="cadence-fill"></div></div>
+                    <div class="sub" id="team"></div>
+                    <div class="row">
+                        <h2 id="level">⭐ Niveau 1</h2>
+                        <span class="sub" id="level-left"></span>
+                    </div>
+                    <div class="gauge"><div id="level-fill"></div></div>
+                    <div class="sub" id="level-perk"></div>
+                </section>
+
+                <section class="panel">
+                    <div class="row">
+                        <h2>🚚 Livraisons du jour</h2>
+                        <span class="sub" id="sale-price"></span>
+                    </div>
+                    <div class="gauge"><div id="sale-fill"></div></div>
+                    <div class="sub" id="sale-today"></div>
+                    <button class="sell" id="sell" disabled></button>
+                    <div class="sub" id="vault"></div>
+                </section>
+            </div>
+
+            <section class="panel">
+                <div class="row">
+                    <div>
+                        <h2>🏗️ Machines</h2>
+                        <div class="sub" id="machines-hint"></div>
+                    </div>
+                    <div class="toggle" id="quantities" role="group" aria-label="Quantité à acheter">
+                        <button data-quantity="1" aria-pressed="true">×1</button>
+                        <button data-quantity="10" aria-pressed="false">×10</button>
+                    </div>
+                </div>
+                <div class="machines" id="machines"></div>
+            </section>
+
+            <section class="panel">
+                <h2>👷 Meilleurs ouvriers</h2>
+                <ol id="workers"></ol>
+            </section>
+        </main>
+
+        <div class="toast" id="toast" role="status" hidden></div>
+        <div class="overlay" id="overlay" role="alertdialog" aria-labelledby="overlay-title" hidden>
+            <h2 id="overlay-title">⌛ Accès terminé</h2>
+            <p>
+                Ce lien a expiré, ou tu ne travailles plus dans cette entreprise. Utilise
+                <strong>/entreprise usine</strong> sur Discord pour avoir un nouveau lien.
+            </p>
+        </div>
+
+        <script>
+            (() => {
+                "use strict";
+                const token = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
+                const api = `/api/usine/${encodeURIComponent(token)}`;
+                const $ = (id) => document.getElementById(id);
+                const press = $("press");
+
+                let state = null; // dernier état reçu du bot
+                let receivedAt = 0;
+                let heat = 0; // cadence estimée, recalée à chaque réponse
+                let heatAt = 0;
+                let quantity = 1;
+                let expired = false;
+
+                // Clics pas encore confirmés : en attente d'envoi, puis en cours d'envoi
+                let pending = { clicks: 0, crates: 0 };
+                let inFlight = { clicks: 0, crates: 0 };
+                let recent = []; // heures des derniers clics, pour respecter la limite du bot
+
+                // ---------- Nombres ----------
+                const small = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+                const big = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 2 });
+                const compact = (n) => (n < 1000 ? small : big).format(n);
+                const count = (n) => (n < 1e6 ? small.format(Math.floor(n)) : big.format(n));
+                const money = (n) => `${n.toLocaleString("fr-FR")} $`;
+                const times = (n) => `×${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })}`;
+
+                const automatic = () => (state.perSecond * (performance.now() - receivedAt)) / 1000;
+                const unconfirmed = () => pending.crates + inFlight.crates;
+                const stock = () => state.crates + automatic() + unconfirmed();
+                const currentHeat = () =>
+                    Math.max(0, heat - ((performance.now() - heatAt) / 1000) * state.rules.cadenceDecay);
+
+                function setHeat(value) {
+                    heat = Math.max(0, Math.min(state.rules.cadenceFull, value));
+                    heatAt = performance.now();
+                }
+
+                // N'écrit dans la page que si le texte change (appelé très souvent)
+                function setText(element, value) {
+                    if (element.textContent !== value) element.textContent = value;
+                }
+                const fill = (id, ratio) => {
+                    $(id).style.transform = `scaleX(${Math.max(0, Math.min(1, ratio))})`;
+                };
+
+                function setStatus(text, kind) {
+                    setText($("status"), text);
+                    $("status").className = `status ${kind}`;
+                }
+
+                let toastTimer = null;
+                function toast(text) {
+                    $("toast").textContent = text;
+                    $("toast").hidden = false;
+                    clearTimeout(toastTimer);
+                    toastTimer = setTimeout(() => ($("toast").hidden = true), 3500);
+                }
+
+                function expire() {
+                    expired = true;
+                    setStatus("Terminé", "err");
+                    $("main").inert = true;
+                    $("overlay").hidden = false;
+                }
+
+                // ---------- Affichage ----------
+                function textOn(hex) {
+                    const n = parseInt(hex.slice(1), 16);
+                    const light = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+                    return light > 150 ? "#1b2033" : "#fff";
+                }
+
+                const machineCards = new Map(); // type -> éléments de la carte
+
+                function machineCard(m) {
+                    if (machineCards.has(m.type)) return machineCards.get(m.type);
+                    const card = document.createElement("button");
+                    card.className = "machine";
+                    const parts = { card };
+                    for (const key of ["emoji", "name", "owned", "effect", "cost"]) {
+                        parts[key] = document.createElement("span");
+                        parts[key].className = key === "effect" ? "sub" : key;
+                        card.append(parts[key]);
+                    }
+                    parts.emoji.setAttribute("aria-hidden", "true");
+                    card.addEventListener("click", () => {
+                        if (card.classList.contains("ready")) {
+                            act({ type: "buy", machine: m.type, quantity });
+                        }
+                    });
+                    $("machines").append(card);
+                    machineCards.set(m.type, parts);
+                    return parts;
+                }
+
+                // Ce qui ne dépend que de l'état reçu
+                function renderState() {
+                    const root = document.documentElement.style;
+                    root.setProperty("--accent", state.color);
+                    root.setProperty("--on-accent", textOn(state.color));
+                    document.title = `Usine — ${state.name}`;
+                    setText($("name"), `🏭 ${state.name}`);
+                    setText($("slogan"), state.slogan || "");
+                    const logo = `${api}/logo?v=${state.iconVersion}`;
+                    if ($("logo").getAttribute("src") !== logo) $("logo").src = logo;
+
+                    setText($("rates"), `${compact(state.perSecond)} / s · ${compact(state.perClick)} / clic`);
+                    setText(
+                        $("team"),
+                        state.mates
+                            ? `🤝 Équipe ${times(state.team)} : ${state.mates} collègue(s) à la presse avec toi`
+                            : "Enchaîne les clics pour monter à ×2. Chaque collègue actif ajoute +10 %."
+                    );
+
+                    setText($("level"), `⭐ Niveau ${state.level.value}`);
+                    setText(
+                        $("level-perk"),
+                        state.level.next === null
+                            ? "Niveau maximum atteint !"
+                            : `Niveau suivant : jusqu'à ${money(state.level.nextCap)} de livraisons par jour`
+                    );
+
+                    const { sale } = state;
+                    setText($("sale-price"), `${money(state.rules.price)} la caisse`);
+                    fill("sale-fill", sale.soldToday / sale.cap);
+                    setText($("sale-today"), `${money(sale.soldToday)} / ${money(sale.cap)} · remis à zéro à minuit`);
+                    $("sell").hidden = !state.canManage;
+                    setText(
+                        $("vault"),
+                        state.canManage
+                            ? `Coffre : ${money(state.vault)}, à encaisser avec /entreprise menu`
+                            : "Le fondateur livre les caisses : l'argent va au coffre de l'entreprise."
+                    );
+                    setText(
+                        $("machines-hint"),
+                        (state.canManage ? "" : "Achetées par le fondateur. ") +
+                            "Tous les 25 exemplaires, la machine produit deux fois plus."
+                    );
+                    $("quantities").hidden = !state.canManage;
+
+                    for (const m of state.machines) {
+                        const parts = machineCard(m);
+                        setText(parts.emoji, m.emoji);
+                        setText(parts.name, m.name);
+                        setText(parts.owned, String(m.owned));
+                        const next = m.owned && m.milestone ? ` · ×2 à ${m.milestone}` : "";
+                        setText(parts.effect, `+${compact(m.unit)} / ${m.perClick ? "clic" : "s"}${next}`);
+                        const cost = m.costs[quantity];
+                        setText(
+                            parts.cost,
+                            cost !== null
+                                ? `📦 ${compact(cost)}${quantity > 1 ? ` les ${quantity}` : ""}`
+                                : m.costs[1] === null
+                                  ? "✅ Maximum"
+                                  : "Plus assez de place : essaie ×1"
+                        );
+                    }
+
+                    const items = state.workers.map((w) => {
+                        const li = document.createElement("li");
+                        if (w.you) li.className = "you";
+                        const name = document.createElement("span");
+                        name.textContent = w.name + (w.you ? " (toi)" : "");
+                        const score = document.createElement("span");
+                        score.textContent = `📦 ${compact(w.produced)} · ${count(w.clicks)} clic(s)`;
+                        li.append(name, score);
+                        return li;
+                    });
+                    if (!items.length) {
+                        const li = document.createElement("li");
+                        li.className = "sub";
+                        li.textContent = "Personne n'a encore actionné la presse. À toi de jouer !";
+                        items.push(li);
+                    }
+                    $("workers").replaceChildren(...items);
+                }
+
+                // Ce qui bouge en continu
+                function renderLive() {
+                    if (!state || expired) return;
+                    const crates = stock();
+                    setText($("crates"), count(crates));
+
+                    const ratio = currentHeat() / state.rules.cadenceFull;
+                    setText($("cadence"), times(1 + Math.round(ratio * 100) / 100));
+                    fill("cadence-fill", ratio);
+
+                    const { from, next } = state.level;
+                    const produced = state.produced + automatic() + unconfirmed();
+                    fill("level-fill", next === null ? 1 : (produced - from) / (next - from));
+                    setText(
+                        $("level-left"),
+                        next === null ? "" : `encore ${compact(Math.max(0, Math.ceil(next - produced)))} caisses`
+                    );
+
+                    const sellable = Math.min(Math.floor(crates), Math.floor(state.sale.left / state.rules.price));
+                    $("sell").disabled = sellable <= 0;
+                    setText(
+                        $("sell"),
+                        state.sale.left < state.rules.price
+                            ? "Plafond du jour atteint"
+                            : `Livrer ${count(sellable)} caisse(s) pour ${money(sellable * state.rules.price)}`
+                    );
+
+                    for (const m of state.machines) {
+                        const { card } = machineCards.get(m.type);
+                        const cost = m.costs[quantity];
+                        const ready = state.canManage && cost !== null && crates >= cost;
+                        card.classList.toggle("ready", ready);
+                        // Pas « disabled » : le bouton garderait mal le focus au clavier entre deux achats
+                        card.setAttribute("aria-disabled", String(!ready));
+                    }
+                }
+
+                // ---------- Échanges avec le bot (un à la fois, dans l'ordre) ----------
+                let queue = Promise.resolve();
+                let queued = 0;
+                function enqueue(task) {
+                    queued++;
+                    queue = queue.then(task).finally(() => queued--);
+                    return queue;
+                }
+
+                function receive(next) {
+                    state = next;
+                    receivedAt = performance.now();
+                    inFlight = { clicks: 0, crates: 0 };
+                    setHeat((state.cadence - 1) * state.rules.cadenceFull + pending.clicks);
+                    setStatus("En ligne", "ok");
+                    renderState();
+                    renderLive();
+                }
+
+                // Renvoie la réponse, ou null en cas d'échec
+                async function request(body) {
+                    if (expired) return null;
+                    try {
+                        const res = await fetch(api, {
+                            cache: "no-store",
+                            signal: AbortSignal.timeout(8000),
+                            ...(body && {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify(body)
+                            })
+                        });
+                        if (res.status === 404) {
+                            expire();
+                            return null;
+                        }
+                        const data = await res.json();
+                        const next = body ? data.state : res.ok && data;
+                        if (!next) throw new Error(String(res.status));
+                        receive(next);
+                        return data;
+                    } catch {
+                        setStatus("Hors ligne, nouvel essai…", "err");
+                        return null;
+                    }
+                }
+
+                async function sendClicks() {
+                    if (!pending.clicks) return;
+                    inFlight = pending;
+                    pending = { clicks: 0, crates: 0 };
+                    if (await request({ type: "click", clicks: inFlight.clicks })) return;
+                    // Échec : on garde ces clics pour le prochain essai, dans la limite acceptée par le bot
+                    const clicks = inFlight.clicks + pending.clicks;
+                    const kept = Math.min(clicks, state.rules.clickRate * 3);
+                    pending = { clicks: kept, crates: ((inFlight.crates + pending.crates) * kept) / clicks };
+                    inFlight = { clicks: 0, crates: 0 };
+                }
+
+                // Achat ou livraison : les clics en attente partent d'abord, pour que le stock soit à jour
+                let acting = false;
+                async function act(body) {
+                    if (acting || expired) return;
+                    acting = true;
+                    await enqueue(async () => {
+                        await sendClicks();
+                        const data = await request(body);
+                        if (expired) return;
+                        if (!data) toast("📡 Le bot ne répond pas. Vérifie l'état à la reconnexion.");
+                        else if (data.error) toast(`❌ ${data.error}`);
+                        else if (data.sold) {
+                            toast(`🚚 ${count(data.sold.crates)} caisse(s) : ${money(data.sold.value)} au coffre !`);
+                        }
+                    });
+                    acting = false;
+                }
+
+                // ---------- Presse ----------
+                const calm = matchMedia("(prefers-reduced-motion: reduce)");
+                let upTimer = null;
+
+                function effect(className, text, left) {
+                    if (press.querySelectorAll(`.${className}`).length >= 14) return;
+                    const element = document.createElement("span");
+                    element.className = className;
+                    element.textContent = text;
+                    if (left) element.style.left = left;
+                    press.append(element);
+                    setTimeout(() => element.remove(), 1500);
+                }
+
+                function stamp() {
+                    if (!state || expired) return;
+                    const now = performance.now();
+                    recent = recent.filter((t) => now - t < 1000);
+                    if (recent.length >= state.rules.clickRate) return;
+                    recent.push(now);
+
+                    setHeat(currentHeat() + 1);
+                    const gain = state.perClick * (1 + heat / state.rules.cadenceFull) * state.team;
+                    pending.clicks++;
+                    pending.crates += gain;
+
+                    press.classList.add("down");
+                    clearTimeout(upTimer);
+                    upTimer = setTimeout(() => press.classList.remove("down"), 60);
+                    effect("gain", `+${compact(gain)}`, `${25 + Math.random() * 45}%`);
+                    if (!calm.matches) effect("crate", "");
+                    renderLive();
+                }
+
+                // pointerdown : réactif et multi-doigts ; click avec detail 0 : clavier et lecteurs d'écran
+                press.addEventListener("pointerdown", (e) => {
+                    if (e.button === 0) stamp();
+                });
+                press.addEventListener("click", (e) => {
+                    if (e.detail === 0) stamp();
+                });
+                press.addEventListener("keydown", (e) => {
+                    // Garder Entrée enfoncée ne remplace pas les clics
+                    if (e.repeat) e.preventDefault();
+                });
+                press.addEventListener("contextmenu", (e) => e.preventDefault());
+
+                $("sell").addEventListener("click", () => act({ type: "sell" }));
+                $("quantities").addEventListener("click", (e) => {
+                    const button = e.target.closest("button");
+                    if (!button || !state) return;
+                    quantity = Number(button.dataset.quantity);
+                    for (const b of $("quantities").children) b.setAttribute("aria-pressed", String(b === button));
+                    renderState();
+                    renderLive();
+                });
+
+                // ---------- Boucles ----------
+                setInterval(renderLive, 100);
+                setInterval(() => {
+                    if (queued || expired) return;
+                    // Sans clic, l'état est relu toutes les 4 s (collègues, achats du fondateur…)
+                    if (state && pending.clicks) enqueue(sendClicks);
+                    else if (!document.hidden && performance.now() - receivedAt > 4000) enqueue(() => request());
+                }, 1000);
+
+                // Page fermée ou mise en arrière-plan : on envoie les derniers clics
+                document.addEventListener("visibilitychange", () => {
+                    if (expired) return;
+                    if (!document.hidden) enqueue(() => request());
+                    else if (pending.clicks) {
+                        const { clicks } = pending;
+                        pending = { clicks: 0, crates: 0 };
+                        fetch(api, {
+                            method: "POST",
+                            keepalive: true,
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ type: "click", clicks })
+                        }).catch(() => {});
+                    }
+                });
+
+                enqueue(() => request());
+            })();
+        </script>
+    </body>
+</html>

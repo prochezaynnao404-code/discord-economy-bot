@@ -1,6 +1,7 @@
 const {
     SlashCommandBuilder,
     ActionRowBuilder,
+    AttachmentBuilder,
     ButtonBuilder,
     ButtonStyle,
     ComponentType,
@@ -21,6 +22,9 @@ const {
     nextMonthStart,
     employeeOfMonthPrize
 } = require("../utils/business");
+const { LIMITS, SECTORS, PALETTE, embedColor, parseColor, cleanText, importIcon } = require("../utils/businessProfile");
+const { businessIcon, renderBusinessCard } = require("../utils/businessRender");
+const { openFactoryPanel } = require("../utils/factoryPanel");
 
 const ts = (ms, style = "R") => `<t:${Math.floor(ms / 1000)}:${style}>`;
 const NO_PINGS = { parse: [] };
@@ -80,7 +84,7 @@ function homePage(view, wallet) {
                 (passive >= stats.storageMax
                     ? " — ⚠️ **coffre plein**, encaisse pour ne rien perdre !"
                     : ` — plein ${ts(Date.now() + fullIn)}`) +
-                `\nParts des employés : ${money(biz.vault)}`
+                `\nCoffre (employés + livraisons de l'usine) : ${money(biz.vault)}`
         )
         .addFields(
             {
@@ -115,6 +119,8 @@ function homePage(view, wallet) {
             emoji: "💰",
             disabled: collectable <= 0
         }),
+        btn("biz:factory", "Usine", ButtonStyle.Primary, { emoji: "🏭" }),
+        btn("biz:profile", "Profil", ButtonStyle.Secondary, { emoji: "🪪" }),
         btn("biz:refresh", "Actualiser", ButtonStyle.Secondary, { emoji: "🔄" })
     );
     return { embeds: [embed], components: [navRow("home"), actions] };
@@ -392,8 +398,8 @@ function publicEmbed(economy, biz, title) {
             .map(([type, n]) => `${BOTS[type].emoji} ${n}`)
             .join("  ") || "aucun";
     return new EmbedBuilder()
-        .setTitle(title || `🏢 ${biz.name}`)
-        .setColor("Blurple")
+        .setTitle(title)
+        .setColor(embedColor(biz))
         .addFields(
             { name: "👔 Patron", value: `<@${biz.ownerId}>`, inline: true },
             { name: "📈 Revenu passif", value: `${money(view.stats.hourly)} / h`, inline: true },
@@ -430,6 +436,10 @@ async function employeeMenu(interaction, job) {
                   ? `\n🏆 Tu es en tête ! Prime actuelle : ${money(employeeOfMonthPrize(mine.contributed))}`
                   : "")
             : "Pas encore de `/work` ce mois-ci. Au boulot !"
+    });
+    embed.addFields({
+        name: "🏭 Usine",
+        value: "Fabrique des caisses avec toute l'équipe : `/entreprise usine`"
     });
     embed.setFooter({
         text: `Depuis ton arrivée : ${money(job.contributed)} rapportés en ${job.works} service(s)`
@@ -468,6 +478,158 @@ async function employeeMenu(interaction, job) {
     });
 }
 
+/*
+==================================================
+PROFIL PUBLIC
+==================================================
+*/
+
+async function profileMessage(client, biz) {
+    const economy = client.economy;
+    const { stats, employees, bots } = economy.business.getBusinessView(biz.id);
+    const leader = economy.business.monthRanking(biz.id, monthKey())[0];
+    const sector = SECTORS[biz.sector];
+    const card = await renderBusinessCard({
+        biz,
+        icon: await businessIcon(economy, biz),
+        founder: await userLabel(client, biz.ownerId),
+        rank: economy.business.businessRank(biz.id),
+        stats,
+        employees,
+        factory: economy.factory.getFactory(biz.id)
+    });
+
+    const embed = new EmbedBuilder()
+        .setTitle(`🏢 ${biz.name}`)
+        .setColor(embedColor(biz))
+        .addFields(
+            { name: "👔 Fondateur", value: `<@${biz.ownerId}>`, inline: true },
+            { name: "🏷️ Secteur", value: sector ? `${sector.emoji} ${sector.name}` : "—", inline: true },
+            { name: "🏆 Employé du mois", value: leader ? `<@${leader.userId}> (en tête)` : "—", inline: true },
+            {
+                name: "⬆️ Améliorations",
+                value: Object.entries(UPGRADES)
+                    .map(([k, u]) => `${u.emoji} ${u.name} ${biz[k]}/${u.max}`)
+                    .join(" · ")
+            }
+        )
+        .setImage("attachment://entreprise.png");
+    if (biz.description) embed.setDescription(biz.description);
+    if (stats.botCount) {
+        embed.addFields({
+            name: "🤖 Robots",
+            value: Object.entries(bots)
+                .map(([type, n]) => `${BOTS[type].emoji} ${BOTS[type].name} × ${n}`)
+                .join(" · ")
+        });
+    }
+    return {
+        embeds: [embed],
+        files: [new AttachmentBuilder(card, { name: "entreprise.png" })],
+        allowedMentions: NO_PINGS
+    };
+}
+
+// Entreprise dirigée par un joueur, sinon celle où il travaille
+function businessOf(economy, userId) {
+    const job = economy.business.getEmployment(userId);
+    return economy.business.getBusinessByOwner(userId) || (job && economy.business.getBusiness(job.businessId));
+}
+
+async function showProfile(interaction) {
+    const economy = interaction.client.economy;
+    const query = interaction.options.getString("entreprise");
+    const target = interaction.options.getUser("joueur");
+    const fail = (content) => interaction.reply({ content, flags: EPHEMERAL, allowedMentions: NO_PINGS });
+
+    let biz;
+    if (query) {
+        // "id:12" si une suggestion a été choisie, sinon le texte tapé
+        const id = /^id:(\d{1,15})$/.exec(query)?.[1];
+        biz = id ? economy.business.getBusiness(Number(id)) : economy.business.searchBusinesses(query, 1)[0];
+        if (!biz) return fail("❌ Aucune entreprise ne porte ce nom.");
+    } else {
+        const user = target || interaction.user;
+        biz = businessOf(economy, user.id);
+        if (!biz) {
+            return fail(
+                user.id === interaction.user.id
+                    ? "❌ Tu n'as ni entreprise ni emploi. Cherche une entreprise par son nom ou par un joueur."
+                    : `❌ ${user.username} n'a ni entreprise ni emploi.`
+            );
+        }
+    }
+    await interaction.deferReply();
+    return interaction.editReply(await profileMessage(interaction.client, biz));
+}
+
+const RESETS = {
+    logo: { label: "Logo (automatique)", changes: { icon: null } },
+    couleur: { label: "Couleur (automatique)", changes: { color: null } },
+    slogan: { label: "Slogan", changes: { slogan: null } },
+    description: { label: "Description", changes: { description: null } },
+    secteur: { label: "Secteur", changes: { sector: null } },
+    tout: {
+        label: "Tout sauf le nom",
+        changes: { icon: null, color: null, slogan: null, description: null, sector: null }
+    }
+};
+
+async function editProfile(interaction) {
+    const economy = interaction.client.economy;
+    const userId = interaction.user.id;
+    const { options } = interaction;
+    await interaction.deferReply({ flags: EPHEMERAL });
+
+    if (!economy.business.getBusinessByOwner(userId)) {
+        return interaction.editReply("❌ Seul le fondateur d'une entreprise peut modifier son profil.");
+    }
+
+    // La remise à zéro passe d'abord : on peut tout effacer et remplir un champ en même temps
+    const changes = { ...RESETS[options.getString("reinitialiser")]?.changes };
+
+    const name = options.getString("nom");
+    if (name !== null) {
+        changes.name = cleanText(name);
+        if (changes.name.length < 2) return interaction.editReply("❌ Le nom doit contenir au moins 2 caractères.");
+    }
+    for (const key of ["slogan", "description"]) {
+        const value = options.getString(key);
+        if (value !== null) changes[key] = cleanText(value) || null;
+    }
+    const sector = options.getString("secteur");
+    if (sector) changes.sector = sector;
+
+    const color = options.getString("couleur");
+    if (color !== null) {
+        changes.color = parseColor(color);
+        if (!changes.color) {
+            return interaction.editReply(
+                "❌ Couleur inconnue. Choisis-en une dans la liste ou donne un code comme `#5b8def`."
+            );
+        }
+    }
+    const attachment = options.getAttachment("logo");
+    if (attachment) {
+        const { icon, error } = await importIcon(attachment);
+        if (error) return interaction.editReply(error);
+        changes.icon = icon;
+    }
+
+    if (!Object.keys(changes).length) {
+        return interaction.editReply(
+            "ℹ️ Choisis au moins une option à changer : `nom`, `logo`, `slogan`, `description`, " +
+                "`secteur`, `couleur` ou `reinitialiser`."
+        );
+    }
+    const biz = economy.business.updateProfile(userId, changes);
+    if (!biz) return interaction.editReply("❌ Tu n'as plus d'entreprise.");
+    return interaction.editReply({
+        content: "✅ Profil mis à jour ! Voici ce que voient les autres :",
+        ...(await profileMessage(interaction.client, biz))
+    });
+}
+
 function introEmbed() {
     return new EmbedBuilder()
         .setTitle("🏢 Créer ton entreprise")
@@ -478,7 +640,9 @@ function introEmbed() {
                 "⬆️ **Améliorations** : marketing, bureaux, coffre-fort, automatisation\n" +
                 "🤖 **Robots** : des employés qui travaillent 24 h/24\n" +
                 "👥 **Employés humains** : boostent le revenu et versent une part de leur `/work`\n" +
-                "🏆 **Employé du mois** : une prime pour le meilleur employé chaque mois\n\n" +
+                "🏆 **Employé du mois** : une prime pour le meilleur employé chaque mois\n" +
+                "🏭 **Usine** : un jeu de clics en équipe pour fabriquer et livrer des caisses\n" +
+                "🪪 **Profil** : un logo, un slogan et des couleurs à ton image\n\n" +
                 "_Tu peux aussi te faire embaucher par un autre joueur._"
         );
 }
@@ -504,7 +668,67 @@ module.exports = {
                         .setDescription("Nom de l'entreprise")
                         .setRequired(true)
                         .setMinLength(2)
-                        .setMaxLength(40)
+                        .setMaxLength(LIMITS.name)
+                )
+        )
+        .addSubcommand((s) =>
+            s.setName("usine").setDescription("Cliquer en équipe pour fabriquer des caisses et faire grandir l'usine")
+        )
+        .addSubcommand((s) =>
+            s
+                .setName("profil")
+                .setDescription("Voir le profil d'une entreprise (la tienne par défaut)")
+                .addStringOption((o) =>
+                    o
+                        .setName("entreprise")
+                        .setDescription("Nom de l'entreprise")
+                        .setMaxLength(100)
+                        .setAutocomplete(true)
+                )
+                .addUserOption((o) => o.setName("joueur").setDescription("Patron ou employé de l'entreprise"))
+        )
+        .addSubcommand((s) =>
+            s
+                .setName("modifier")
+                .setDescription("[Fondateur] Modifier le profil de ton entreprise")
+                .addStringOption((o) =>
+                    o.setName("nom").setDescription("Nouveau nom").setMinLength(2).setMaxLength(LIMITS.name)
+                )
+                .addAttachmentOption((o) =>
+                    o.setName("logo").setDescription("Image PNG, JPG, WebP ou GIF (4 Mo max), recadrée en carré")
+                )
+                .addStringOption((o) =>
+                    o.setName("slogan").setDescription("Phrase courte sous le nom").setMaxLength(LIMITS.slogan)
+                )
+                .addStringOption((o) =>
+                    o
+                        .setName("description")
+                        .setDescription("Présentation de l'entreprise")
+                        .setMaxLength(LIMITS.description)
+                )
+                .addStringOption((o) =>
+                    o
+                        .setName("secteur")
+                        .setDescription("Secteur d'activité")
+                        .addChoices(
+                            Object.entries(SECTORS).map(([value, { emoji, name }]) => ({
+                                name: `${emoji} ${name}`,
+                                value
+                            }))
+                        )
+                )
+                .addStringOption((o) =>
+                    o
+                        .setName("couleur")
+                        .setDescription("Une couleur de la liste ou un code comme #5b8def")
+                        .setMaxLength(20)
+                        .setAutocomplete(true)
+                )
+                .addStringOption((o) =>
+                    o
+                        .setName("reinitialiser")
+                        .setDescription("Effacer un élément ou revenir à la version automatique")
+                        .addChoices(Object.entries(RESETS).map(([value, { label }]) => ({ name: label, value })))
                 )
         )
         .addSubcommand((s) =>
@@ -521,13 +745,41 @@ module.exports = {
         )
         .addSubcommand((s) => s.setName("classement").setDescription("Les entreprises les plus rentables")),
 
+    async autocomplete(interaction) {
+        const { name, value } = interaction.options.getFocused(true);
+        if (name === "couleur") {
+            const q = value.trim().toLowerCase();
+            return interaction.respond(
+                PALETTE.filter((c) => c.name.toLowerCase().includes(q)).map((c) => ({
+                    name: `${c.name} (${c.hex})`,
+                    value: c.hex
+                }))
+            );
+        }
+        return interaction.respond(
+            interaction.client.economy.business
+                .searchBusinesses(value)
+                .map((b) => ({ name: b.name.slice(0, 100), value: `id:${b.id}` }))
+        );
+    },
+
     async execute(interaction) {
         const economy = interaction.client.economy;
         const sub = interaction.options.getSubcommand();
         const userId = interaction.user.id;
 
+        if (sub === "usine") return openFactoryPanel(interaction);
+        if (sub === "profil") return showProfile(interaction);
+        if (sub === "modifier") return editProfile(interaction);
+
         if (sub === "creer") {
-            const name = interaction.options.getString("nom").trim();
+            const name = cleanText(interaction.options.getString("nom"));
+            if (name.length < 2) {
+                return interaction.reply({
+                    content: "❌ Le nom doit contenir au moins 2 caractères.",
+                    flags: EPHEMERAL
+                });
+            }
             const status = economy.business.createBusiness(userId, name, BUSINESS.PRICE);
             const errors = {
                 exists: "❌ Tu possèdes déjà une entreprise.",
@@ -538,7 +790,8 @@ module.exports = {
             return interaction.reply({
                 content:
                     `🏢 Entreprise **${name}** fondée ! Elle rapporte déjà **${money(BUSINESS.BASE_INCOME)} / h**.\n` +
-                    "Ouvre ton tableau de bord avec `/entreprise menu`.",
+                    "Ouvre ton tableau de bord avec `/entreprise menu`, fais tourner l'usine avec `/entreprise usine` " +
+                    "et personnalise ton profil (logo, slogan, couleur…) avec `/entreprise modifier`.",
                 allowedMentions: NO_PINGS
             });
         }
@@ -549,9 +802,7 @@ module.exports = {
 
         if (sub === "voir") {
             const target = interaction.options.getUser("joueur");
-            const job = economy.business.getEmployment(target.id);
-            const biz =
-                economy.business.getBusinessByOwner(target.id) || (job && economy.business.getBusiness(job.businessId));
+            const biz = businessOf(economy, target.id);
             if (!biz) {
                 return interaction.reply({
                     content: `❌ ${target.username} n'a ni entreprise ni emploi.`,
@@ -559,7 +810,8 @@ module.exports = {
                     allowedMentions: NO_PINGS
                 });
             }
-            return interaction.reply({ embeds: [publicEmbed(economy, biz)], allowedMentions: NO_PINGS });
+            await interaction.deferReply();
+            return interaction.editReply(await profileMessage(interaction.client, biz));
         }
 
         if (sub === "classement") {
@@ -603,6 +855,19 @@ module.exports = {
         collector.on("collect", async (i) => {
             try {
                 const [, action, arg, extra] = i.customId.split(":");
+
+                // Ces boutons ouvrent leur propre message : le tableau de bord ne change pas
+                if (action === "factory") return await openFactoryPanel(i);
+                if (action === "profile") {
+                    const biz = economy.business.getBusinessByOwner(userId);
+                    if (!biz) return await i.update(await renderOwner(interaction, page));
+                    await i.deferReply({ flags: EPHEMERAL });
+                    return await i.editReply({
+                        content: "✏️ Change le logo, le nom, le slogan… avec `/entreprise modifier`.",
+                        ...(await profileMessage(i.client, biz))
+                    });
+                }
+
                 let notice = null;
                 const previousConfirm = confirm;
                 confirm = null;
@@ -612,7 +877,7 @@ module.exports = {
                 } else if (action === "collect") {
                     const result = economy.business.collectBusiness(userId);
                     notice = result?.amount
-                        ? `💰 Tu as encaissé **${money(result.amount)}** (passif ${money(result.passive)} + employés ${money(result.vault)}).`
+                        ? `💰 Tu as encaissé **${money(result.amount)}** (passif ${money(result.passive)} + coffre ${money(result.vault)}).`
                         : "Rien à encaisser pour l'instant.";
                 } else if (action === "up") {
                     const biz = economy.business.getBusinessByOwner(userId);

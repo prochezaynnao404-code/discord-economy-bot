@@ -4,6 +4,7 @@ const Database = require("better-sqlite3");
 
 const { xpForLevel, levelFromTotal } = require("./levels");
 const { BusinessRepo, migrateBusiness } = require("./db/business");
+const { FactoryRepo, migrateFactory } = require("./db/factory");
 const { DrawingRepo, migrateDrawing } = require("./db/drawing");
 const { BarRepo, migrateBar } = require("./db/bar");
 const { AdventRepo, migrateAdvent } = require("./db/advent");
@@ -85,6 +86,7 @@ function migrate(db) {
     }
 
     migrateBusiness(db);
+    migrateFactory(db);
     migrateDrawing(db);
     migrateBar(db);
     migrateAdvent(db);
@@ -137,6 +139,7 @@ class Economy {
         this.db.pragma("foreign_keys = ON");
         migrate(this.db);
         this.business = new BusinessRepo(this.db, this);
+        this.factory = new FactoryRepo(this.db);
         this.drawing = new DrawingRepo(this.db, this);
         this.bar = new BarRepo(this.db, this);
         this.advent = new AdventRepo(this.db, this);

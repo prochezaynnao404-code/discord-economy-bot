@@ -8,10 +8,16 @@ const BUSINESS_COLUMNS = {
     coffre: "INTEGER NOT NULL DEFAULT 0",
     automatisation: "INTEGER NOT NULL DEFAULT 0",
     pending: "INTEGER NOT NULL DEFAULT 0", // revenu passif accumulé (plafonné)
-    vault: "INTEGER NOT NULL DEFAULT 0", // parts reversées par les employés (non plafonné)
+    vault: "INTEGER NOT NULL DEFAULT 0", // parts des employés et livraisons de l'usine (non plafonné)
     lastSettle: "INTEGER NOT NULL DEFAULT 0",
-    totalEarned: "INTEGER NOT NULL DEFAULT 0"
+    totalEarned: "INTEGER NOT NULL DEFAULT 0",
+    // Profil public (NULL = non renseigné ; couleur NULL = automatique)
+    slogan: "TEXT",
+    description: "TEXT",
+    sector: "TEXT",
+    color: "TEXT"
 };
+const PROFILE_COLUMNS = new Set(["name", "slogan", "description", "sector", "color"]);
 const EMPLOYEE_COLUMNS = {
     contributed: "INTEGER NOT NULL DEFAULT 0",
     works: "INTEGER NOT NULL DEFAULT 0"
@@ -53,6 +59,13 @@ function migrateBusiness(db) {
             contributed INTEGER NOT NULL,
             prize INTEGER NOT NULL,
             PRIMARY KEY (month, businessId)
+        );
+        -- Logo importé (PNG), à part : lire "businesses" ne charge pas l'image.
+        -- Pas de ligne = logo créé automatiquement.
+        CREATE TABLE IF NOT EXISTS business_icons (
+            businessId INTEGER PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+            png BLOB NOT NULL,
+            updatedAt INTEGER NOT NULL
         );
     `);
     addColumns(db, "businesses", BUSINESS_COLUMNS);
@@ -308,6 +321,75 @@ class BusinessRepo {
 
     countEmployeeAwards(userId) {
         return this.db.prepare("SELECT COUNT(*) AS n FROM employee_awards WHERE userId = ?").get(userId).n;
+    }
+
+    // ---------- Profil public ----------
+
+    // Logo importé { png, updatedAt }, ou null si l'entreprise utilise le logo automatique
+    getIcon(businessId) {
+        return (
+            this.db.prepare("SELECT png, updatedAt FROM business_icons WHERE businessId = ?").get(businessId) || null
+        );
+    }
+
+    // Date du logo importé, sans charger l'image (0 = logo automatique)
+    getIconVersion(businessId) {
+        const row = this.db.prepare("SELECT updatedAt FROM business_icons WHERE businessId = ?").get(businessId);
+        return row?.updatedAt ?? 0;
+    }
+
+    // Modifie le profil de l'entreprise dont `ownerId` est le fondateur (personne d'autre ne le peut).
+    // changes : { name, slogan, description, sector, color }
+    // icon : PNG à enregistrer, null = retour au logo automatique, absent = inchangé
+    // Renvoie l'entreprise à jour, ou null si ce joueur n'en dirige aucune.
+    updateProfile(ownerId, { icon, ...changes }, now = Date.now()) {
+        for (const key of Object.keys(changes)) {
+            if (!PROFILE_COLUMNS.has(key)) throw new Error(`Champ de profil invalide : ${key}`);
+        }
+        return this.db.transaction(() => {
+            const biz = this.getBusinessByOwner(ownerId);
+            if (!biz) return null;
+            for (const [key, value] of Object.entries(changes)) {
+                this.db.prepare(`UPDATE businesses SET ${key} = ? WHERE id = ?`).run(value, biz.id);
+            }
+            if (icon === null) {
+                this.db.prepare("DELETE FROM business_icons WHERE businessId = ?").run(biz.id);
+            } else if (icon) {
+                this.db
+                    .prepare(
+                        `INSERT INTO business_icons (businessId, png, updatedAt) VALUES (?, ?, ?)
+                         ON CONFLICT(businessId) DO UPDATE SET png = excluded.png, updatedAt = excluded.updatedAt`
+                    )
+                    .run(biz.id, icon, now);
+            }
+            return this.getBusiness(biz.id);
+        })();
+    }
+
+    // Recherche par nom sans tenir compte des majuscules ni des accents
+    // (nom exact d'abord, puis début du nom, puis le reste)
+    searchBusinesses(query, limit = 25) {
+        const simplify = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+        const q = simplify(query);
+        const score = (name) => (name === q ? 0 : name.startsWith(q) ? 1 : 2);
+        return this.db
+            .prepare("SELECT * FROM businesses ORDER BY totalEarned DESC, id ASC")
+            .all()
+            .map((biz) => ({ biz, name: simplify(biz.name) }))
+            .filter(({ name }) => name.includes(q))
+            .sort((a, b) => score(a.name) - score(b.name))
+            .slice(0, limit)
+            .map(({ biz }) => biz);
+    }
+
+    // Place au classement des entreprises (argent encaissé)
+    businessRank(businessId) {
+        return this.db
+            .prepare(
+                `SELECT COUNT(*) + 1 AS rank FROM businesses
+                 WHERE totalEarned > (SELECT totalEarned FROM businesses WHERE id = ?)`
+            )
+            .get(businessId).rank;
     }
 
     topBusinesses(limit = 10) {

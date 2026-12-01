@@ -16,6 +16,7 @@ const { announceLevelUp } = require("./utils/levelRender");
 const { setBrand } = require("./utils/theme");
 const { mountDrawRoutes } = require("./web/drawRoutes");
 const { mountChessRoutes } = require("./web/chessRoutes");
+const { mountFactoryRoutes } = require("./web/factoryRoutes");
 
 const ECO = config.ECONOMY;
 
@@ -31,6 +32,8 @@ app.get("/", (req, res) => res.status(200).send("Bot Discord OK"));
 mountDrawRoutes(app);
 // Échiquier web (/echecs/<lien>), ouvert depuis /echecs
 mountChessRoutes(app);
+// Usine des entreprises (/usine/<lien>), ouverte depuis /entreprise usine
+mountFactoryRoutes(app);
 // PORT (Render…) ou SERVER_PORT (panels Pterodactyl : port ouvert sur internet).
 // Certains hébergeurs mettent 0 quand aucun port n'est attribué : on l'ignore.
 const ASSIGNED_PORT = [process.env.PORT, process.env.SERVER_PORT].map(Number).find((p) => Number.isInteger(p) && p > 0);
@@ -277,6 +280,15 @@ setInterval(
 // =========================
 
 client.on(Events.InteractionCreate, async (interaction) => {
+    // Suggestions pendant la saisie d'une option
+    if (interaction.isAutocomplete()) {
+        try {
+            await client.commands.get(interaction.commandName)?.autocomplete?.(interaction);
+        } catch (err) {
+            console.error(`❌ Suggestions /${interaction.commandName} :`, err.message);
+        }
+        return;
+    }
     if (!interaction.isChatInputCommand()) return;
 
     const command = client.commands.get(interaction.commandName);

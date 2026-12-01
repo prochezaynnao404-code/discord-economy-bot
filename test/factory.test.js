@@ -1,0 +1,282 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const express = require("express");
+
+const { Economy } = require("../utils/db");
+const {
+    FACTORY,
+    MACHINES,
+    machineCost,
+    factoryRates,
+    factoryLevel,
+    levelThreshold,
+    dailyCap,
+    ClickTracker
+} = require("../utils/factory");
+const {
+    openFactorySession,
+    getFactorySession,
+    submitAction,
+    factoryView,
+    produce
+} = require("../utils/factorySessions");
+const { openFactoryPanel } = require("../utils/factoryPanel");
+const { mountFactoryRoutes } = require("../web/factoryRoutes");
+
+const T0 = Date.UTC(2026, 10, 15, 12);
+
+// Identifiants différents à chaque test : la limite de clics est suivie par joueur
+let run = 0;
+function setup(now = T0) {
+    const eco = new Economy(":memory:");
+    const boss = `boss${++run}`;
+    const worker = `worker${run}`;
+    eco.addMoney(boss, 10_000);
+    eco.business.createBusiness(boss, "Corp", 1000, now);
+    const { id } = eco.business.getBusinessByOwner(boss);
+    eco.business.hire(id, worker, now);
+    return { eco, id, boss, worker };
+}
+
+test("règles : prix croissants, paliers, niveaux et plafond", () => {
+    assert.strictEqual(machineCost("chariot", 0), MACHINES.chariot.cost);
+    assert.ok(machineCost("chariot", 1) > machineCost("chariot", 0));
+    const oneByOne = Array.from({ length: 10 }, (_, i) => machineCost("tapis", 3 + i)).reduce((a, b) => a + b);
+    assert.strictEqual(machineCost("tapis", 3, 10), oneByOne);
+    assert.strictEqual(machineCost("tapis", FACTORY.MACHINE_MAX), null);
+    assert.strictEqual(machineCost("tapis", FACTORY.MACHINE_MAX - 5, 10), null);
+
+    assert.deepStrictEqual(factoryRates({}), { perSecond: 0, perClick: 1 });
+    assert.strictEqual(factoryRates({ bras: 24 }).perSecond, 240);
+    assert.strictEqual(factoryRates({ bras: 25 }).perSecond, 500); // palier : production doublée
+    assert.strictEqual(factoryRates({ presse: 2 }).perClick, 3);
+
+    assert.strictEqual(factoryLevel(0), 1);
+    assert.strictEqual(factoryLevel(levelThreshold(5) - 1), 4);
+    assert.strictEqual(factoryLevel(levelThreshold(5)), 5);
+    assert.strictEqual(factoryLevel(Infinity), FACTORY.LEVEL_MAX);
+    assert.ok(dailyCap(2) > dailyCap(1));
+});
+
+test("clics : réservés aux membres, partagés et classés", () => {
+    const { eco, id, boss, worker } = setup();
+    assert.strictEqual(eco.factory.produce(id, boss, 10, 1, T0), 10);
+    assert.strictEqual(eco.factory.produce(id, worker, 10, 2, T0), 20);
+    assert.strictEqual(eco.factory.produce(id, "inconnu", 10, 1, T0), null);
+    assert.strictEqual(eco.factory.getFactory(id, T0).crates, 30);
+    assert.deepStrictEqual(
+        eco.factory.topWorkers(id).map((w) => [w.userId, w.clicks, w.produced]),
+        [
+            [worker, 10, 20],
+            [boss, 10, 10]
+        ]
+    );
+    eco.business.removeEmployee(worker, id, T0);
+    assert.strictEqual(eco.factory.produce(id, worker, 1, 1, T0), null);
+    assert.deepStrictEqual(
+        eco.factory.topWorkers(id).map((w) => w.userId),
+        [boss]
+    );
+});
+
+test("machines : réservées au patron, production automatique limitée à 12 h", () => {
+    const { eco, id, boss, worker } = setup();
+    assert.strictEqual(eco.factory.buyMachine(id, boss, "bras", 1, T0), "crates");
+    eco.factory.produce(id, boss, 2000, 1, T0);
+    assert.strictEqual(eco.factory.buyMachine(id, worker, "bras", 1, T0), "none");
+    assert.strictEqual(eco.factory.buyMachine(id, boss, "bras", 1, T0), "ok");
+    assert.throws(() => eco.factory.buyMachine(id, boss, "toString", 1, T0));
+    assert.throws(() => eco.factory.buyMachine(id, boss, "bras", -1, T0));
+
+    const start = eco.factory.getFactory(id, T0);
+    assert.strictEqual(start.crates, 500);
+    // Acheter n'est pas fabriquer : le total produit ne baisse pas
+    assert.strictEqual(start.produced, 2000);
+    assert.strictEqual(eco.factory.getFactory(id, T0 + 10_000).crates, 600);
+    const max = 500 + (FACTORY.OFFLINE_MS / 1000) * 10;
+    assert.strictEqual(eco.factory.getFactory(id, T0 + 10 * FACTORY.OFFLINE_MS).crates, max);
+
+    // Une horloge qui recule ne fait pas compter deux fois la même période
+    eco.factory.produce(id, boss, 1, 1, T0 + 10_000);
+    const { crates } = eco.factory.getFactory(id, T0 + 10_000);
+    eco.factory.buyMachine(id, boss, "chariot", 1, T0);
+    assert.strictEqual(eco.factory.getFactory(id, T0 + 10_000).crates, crates - MACHINES.chariot.cost);
+});
+
+test("livraison : plafond par jour, argent au coffre, réservée au patron", () => {
+    const { eco, id, boss, worker } = setup();
+    eco.factory.produce(id, boss, 900, 1, T0);
+    assert.strictEqual(eco.factory.sellCrates(id, worker, T0), null);
+    assert.deepStrictEqual(eco.factory.sellCrates(id, boss, T0), { crates: 900, value: 4500 });
+    assert.deepStrictEqual(eco.factory.sellCrates(id, boss, T0), { crates: 0, value: 0 });
+    assert.strictEqual(eco.business.getBusiness(id).vault, 4500);
+
+    eco.factory.produce(id, boss, 1_000_000, 1, T0);
+    const { level } = eco.factory.getFactory(id, T0);
+    assert.strictEqual(eco.factory.sellCrates(id, boss, T0).value, dailyCap(level) - 4500);
+    assert.strictEqual(eco.factory.sellCrates(id, boss, T0).value, 0);
+    // Le lendemain, on peut de nouveau livrer ; l'argent s'encaisse avec le reste du coffre
+    const tomorrow = T0 + 24 * 3600 * 1000;
+    assert.strictEqual(eco.factory.sellCrates(id, boss, tomorrow).value, dailyCap(level));
+    assert.strictEqual(eco.business.collectBusiness(boss, tomorrow).vault, dailyCap(level) * 2);
+});
+
+test("limite de clics par joueur, cadence et bonus d'équipe", () => {
+    const tracker = new ClickTracker();
+    assert.strictEqual(tracker.register("a", 1, 1000, T0).accepted, FACTORY.CLICK_BURST);
+    assert.strictEqual(tracker.register("a", 1, 1000, T0).accepted, 0);
+    assert.strictEqual(tracker.register("a", 1, 1000, T0 + 1000).accepted, FACTORY.CLICK_RATE);
+    // Changer d'entreprise ne recharge pas les clics
+    assert.strictEqual(tracker.register("a", 2, 1000, T0 + 1000).accepted, 0);
+
+    const { cadence } = tracker.register("b", 1, 20, T0);
+    assert.strictEqual(cadence, 1.2);
+    assert.strictEqual(tracker.peek("b", 1, T0 + 60_000).cadence, 1);
+
+    const team = new ClickTracker();
+    for (let i = 0; i < 8; i++) team.register(`m${i}`, 1, 1, T0);
+    team.register("ailleurs", 2, 1, T0);
+    assert.strictEqual(team.peek("m0", 1, T0).mates, FACTORY.TEAM_MAX);
+    assert.strictEqual(team.peek("ailleurs", 2, T0).mates, 0);
+    assert.strictEqual(team.peek("m0", 1, T0 + FACTORY.TEAM_WINDOW).mates, 0);
+    team.sweep(T0 + 120_000);
+    assert.strictEqual(team.workers.size, 0);
+});
+
+test("liens : réutilisés, coupés au licenciement, actions vérifiées", () => {
+    const { eco, id, boss, worker } = setup();
+    const open = (userId) => openFactorySession({ economy: eco, userId, businessId: id }, T0);
+    const bossLink = open(boss);
+    const workerLink = open(worker);
+    assert.strictEqual(open(boss).token, bossLink.token);
+    assert.notStrictEqual(bossLink.token, workerLink.token);
+
+    assert.strictEqual(submitAction(workerLink.token, { type: "click", clicks: 1000 }, T0).status, "ok");
+    assert.strictEqual(eco.factory.topWorkers(id)[0].clicks, FACTORY.CLICK_BURST);
+    for (const body of [
+        null,
+        {},
+        { type: "click", clicks: -5 },
+        { type: "click", clicks: 1.5 },
+        { type: "click", clicks: "10" },
+        { type: "buy", machine: "constructor", quantity: 1 },
+        { type: "buy", machine: ["chariot"], quantity: 1 },
+        { type: "buy", machine: "chariot", quantity: 0 },
+        { type: "give" }
+    ]) {
+        assert.strictEqual(submitAction(bossLink.token, body, T0).status, "invalid", JSON.stringify(body));
+    }
+    const buy = { type: "buy", machine: "chariot", quantity: 1 };
+    assert.strictEqual(submitAction(workerLink.token, buy, T0).status, "refused");
+    assert.strictEqual(submitAction(workerLink.token, { type: "sell" }, T0).status, "refused");
+    assert.strictEqual(submitAction(bossLink.token, buy, T0).status, "ok");
+    assert.ok(factoryView(bossLink, T0).canManage);
+    assert.ok(!factoryView(workerLink, T0).canManage);
+
+    eco.business.removeEmployee(worker, id, T0);
+    assert.strictEqual(getFactorySession(workerLink.token, T0), null);
+    assert.strictEqual(produce({ economy: eco, businessId: id, userId: worker }, 5, T0), null);
+    assert.strictEqual(getFactorySession(bossLink.token, T0 + 13 * 3600 * 1000), null);
+});
+
+test("supprimer l'entreprise efface l'usine et ferme les liens", () => {
+    const { eco, id, boss } = setup();
+    const { token } = openFactorySession({ economy: eco, userId: boss, businessId: id }, T0);
+    eco.factory.produce(id, boss, 100, 1, T0);
+    eco.factory.buyMachine(id, boss, "chariot", 1, T0);
+    eco.business.deleteBusiness(boss);
+    for (const table of ["factories", "factory_machines", "factory_workers"]) {
+        assert.strictEqual(eco.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
+    }
+    assert.strictEqual(eco.factory.getFactory(id, T0), null);
+    assert.strictEqual(submitAction(token, { type: "click", clicks: 1 }, T0).status, "expired");
+});
+
+test("routes web : page, état, logo, actions et erreurs", async (t) => {
+    const { eco, id, boss } = setup(Date.now());
+    const { token } = openFactorySession({ economy: eco, userId: boss, businessId: id });
+    const app = express();
+    mountFactoryRoutes(app);
+    const server = app.listen(0);
+    t.after(() => server.close());
+    await new Promise((resolve) => server.once("listening", resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const api = `${base}/api/usine/${token}`;
+    const post = (body) =>
+        fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+    assert.strictEqual((await fetch(`${base}/usine/${token}`)).status, 200);
+    assert.strictEqual((await (await fetch(api)).json()).name, "Corp");
+
+    const logo = await fetch(`${api}/logo`);
+    assert.strictEqual(logo.headers.get("content-type"), "image/png");
+    assert.strictEqual(Buffer.from(await logo.arrayBuffer()).toString("latin1", 1, 4), "PNG");
+
+    const clicked = await (await post({ type: "click", clicks: 10 })).json();
+    assert.ok(clicked.state.crates >= 10);
+    const refused = await post({ type: "buy", machine: "orbite", quantity: 1 });
+    assert.strictEqual(refused.status, 409);
+    assert.match((await refused.json()).error, /caisses/);
+    const sold = await (await post({ type: "sell" })).json();
+    assert.ok(sold.sold.value >= 50);
+    assert.strictEqual(sold.state.vault, sold.sold.value);
+
+    assert.strictEqual((await post({ type: "click", clicks: 1e9 })).status, 400);
+    const broken = { method: "POST", headers: { "Content-Type": "application/json" }, body: "{pas du json" };
+    assert.strictEqual((await fetch(api, broken)).status, 400);
+    assert.strictEqual((await fetch(`${base}/api/usine/inconnu`)).status, 404);
+    assert.strictEqual((await fetch(`${base}/api/usine/inconnu/logo`)).status, 404);
+});
+
+test("panneau Discord : un seul bouton avec la page web, commandes complètes sans", async (t) => {
+    const { eco, id, boss, worker } = setup(Date.now());
+    const saved = { PUBLIC_URL: process.env.PUBLIC_URL, RENDER_EXTERNAL_URL: process.env.RENDER_EXTERNAL_URL };
+    t.after(() => {
+        for (const [key, value] of Object.entries(saved)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+    delete process.env.RENDER_EXTERNAL_URL;
+
+    const open = async (userId) => {
+        let payload;
+        let collect;
+        await openFactoryPanel({
+            user: { id: userId },
+            client: { economy: eco, users: { cache: new Map(), fetch: async () => null } },
+            reply: async (p) => {
+                payload = p;
+                const collector = { on: (event, fn) => event === "collect" && (collect = fn), stop: () => {} };
+                return { resource: { message: { createMessageComponentCollector: () => collector } } };
+            }
+        });
+        const rows = (payload.components || []).map((row) => row.toJSON().components);
+        return { payload, rows, collect };
+    };
+
+    process.env.PUBLIC_URL = "https://exemple.test/";
+    const web = await open(boss);
+    assert.strictEqual(web.rows.flat().length, 1);
+    assert.match(web.rows[0][0].url, /^https:\/\/exemple\.test\/usine\/[\w-]{32}$/);
+    assert.match((await open("chomeur")).payload.content, /réservée aux entreprises/);
+
+    delete process.env.PUBLIC_URL;
+    const ids = ({ rows }) => rows.flat().map((c) => c.custom_id);
+    assert.deepStrictEqual(ids(await open(worker)), ["factory:produce", "factory:refresh"]);
+    const panel = await open(boss);
+    assert.deepStrictEqual(ids(panel), ["factory:produce", "factory:sell", "factory:refresh", "factory:buy"]);
+
+    const press = async (customId, values) => {
+        let update;
+        await panel.collect({ customId, values, update: async (p) => (update = p) });
+        return update.content;
+    };
+    for (let i = 0; i < 6; i++) assert.match(await press("factory:produce"), /caisses !/);
+    assert.match(await press("factory:buy", ["chariot"]), /Chariot/);
+    assert.match(await press("factory:buy", ["orbite"]), /Pas assez de caisses/);
+    assert.match(await press("factory:sell"), /versés au coffre/);
+    eco.business.deleteBusiness(boss);
+    assert.strictEqual(eco.factory.getFactory(id), null);
+    assert.match(await press("factory:produce"), /ne travailles plus/);
+});
