@@ -43,7 +43,9 @@ const USER_COLUMNS = {
     drawGames: "INTEGER NOT NULL DEFAULT 0",
     drawGuesses: "INTEGER NOT NULL DEFAULT 0",
     drawBest: "INTEGER NOT NULL DEFAULT 0",
-    lastDrawReward: "INTEGER NOT NULL DEFAULT 0"
+    lastDrawReward: "INTEGER NOT NULL DEFAULT 0",
+    workShifts: "INTEGER NOT NULL DEFAULT 0",
+    workEarned: "INTEGER NOT NULL DEFAULT 0"
 };
 
 const COOLDOWN_COLUMNS = new Set(["lastDaily", "lastRob", "lastWork", "lastDrawReward"]);
@@ -261,6 +263,28 @@ class Economy {
         if (result.changes === 1) return 0;
         const last = this.findUser(userId)[column];
         return Math.max(1, last + cooldown - now);
+    }
+
+    // Ramène l'attente restante à `remaining` (ex. service raté : on peut retenter plus tôt)
+    shortenCooldown(userId, column, cooldown, remaining, now = Date.now()) {
+        if (!COOLDOWN_COLUMNS.has(column)) throw new Error(`Colonne invalide : ${column}`);
+        this.ensureUser(userId);
+        this.db
+            .prepare(`UPDATE users SET ${column} = MIN(${column}, ?) WHERE userId = ?`)
+            .run(now - cooldown + remaining, userId);
+    }
+
+    // ---------- Travail ----------
+
+    // Verse le salaire et compte le service pour la carrière ; renvoie le nombre de services
+    recordWork(userId, gain) {
+        this.ensureUser(userId);
+        this.db
+            .prepare(
+                "UPDATE users SET money = money + ?, workShifts = workShifts + 1, workEarned = workEarned + ? WHERE userId = ?"
+            )
+            .run(gain, gain, userId);
+        return this.findUser(userId).workShifts;
     }
 
     // ---------- Daily ----------

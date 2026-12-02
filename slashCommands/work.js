@@ -1,25 +1,69 @@
-const { SlashCommandBuilder } = require("discord.js");
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType } = require("discord.js");
 const { EmbedBuilder } = require("../utils/theme");
 
 const { ECONOMY } = require("../config");
-const { EPHEMERAL, money, duration, randInt, pick, lockUser, unlockUser } = require("../utils/helpers");
+const { EPHEMERAL, money, duration, randInt, lockUser, unlockUser } = require("../utils/helpers");
 const { applyBonus, levelBonus, formatBonus } = require("../utils/levels");
 const { BUSINESS } = require("../utils/business");
 const { ivresseState } = require("../utils/bar");
 const { syncTitles, newTitlesText } = require("../utils/titles");
 const { jailNotice } = require("../utils/heist");
+const { WORK, gradeFor, makeChallenge, checkAnswer, isFast, workPay, careerBar } = require("../utils/work");
 
-const JOBS = [
-    { name: "🚕 Chauffeur", word: "LIVRAISON" },
-    { name: "💻 Développeur", word: "JAVASCRIPT" },
-    { name: "👮 Policier", word: "ARRESTATION" },
-    { name: "👨‍🍳 Cuisinier", word: "CUISINE" },
-    { name: "🧑‍⚕️ Médecin", word: "ORDONNANCE" },
-    { name: "🧑‍🏫 Professeur", word: "TABLEAU" }
-];
+const pct = (x) => `+${Math.round(x * 100)} %`;
+
+function buttonRow(challenge, clicked = null) {
+    const done = clicked !== null;
+    return new ActionRowBuilder().addComponents(
+        challenge.choices.map((choice, i) =>
+            new ButtonBuilder()
+                .setCustomId(`work:${i}`)
+                .setLabel(choice)
+                .setDisabled(done)
+                .setStyle(
+                    !done
+                        ? ButtonStyle.Secondary
+                        : choice === challenge.answer
+                          ? ButtonStyle.Success
+                          : i === clicked
+                            ? ButtonStyle.Danger
+                            : ButtonStyle.Secondary
+                )
+        )
+    );
+}
+
+// Attend la réponse : un clic (calcul) ou un message (mots). Renvoie { answer, elapsed, msg }
+async function awaitAnswer(interaction, challenge, message, start) {
+    if (challenge.kind === "math") {
+        const click = await message
+            .awaitMessageComponent({
+                componentType: ComponentType.Button,
+                filter: (b) => b.user.id === interaction.user.id && b.customId.startsWith("work:"),
+                time: challenge.time
+            })
+            .catch(() => null);
+        const index = click ? Number(click.customId.split(":")[1]) : -1;
+        const elapsed = Date.now() - start;
+        if (click) await click.update({ components: [buttonRow(challenge, index)] }).catch(() => {});
+        else await interaction.editReply({ components: [buttonRow(challenge, -1)] }).catch(() => {});
+        return { answer: click ? challenge.choices[index] : null, elapsed, msg: null };
+    }
+
+    const collected = await interaction.channel
+        .awaitMessages({
+            filter: (m) => m.author.id === interaction.user.id,
+            max: 1,
+            time: challenge.time,
+            errors: ["time"]
+        })
+        .catch(() => null);
+    const msg = collected?.first() || null;
+    return { answer: msg?.content ?? null, elapsed: msg ? msg.createdTimestamp - start : Infinity, msg };
+}
 
 module.exports = {
-    data: new SlashCommandBuilder().setName("work").setDescription("Travailler (1 fois par heure)"),
+    data: new SlashCommandBuilder().setName("work").setDescription("Travailler (1 fois par heure) et monter en grade"),
 
     async execute(interaction) {
         const economy = interaction.client.economy;
@@ -40,71 +84,90 @@ module.exports = {
             const remaining = economy.tryCooldown(userId, "lastWork", ECONOMY.WORK_COOLDOWN);
             if (remaining > 0) {
                 return interaction.reply({
-                    content: `⏳ Tu dois attendre **${duration(remaining)}**.`,
+                    content:
+                        `⏳ Tu dois attendre **${duration(remaining)}**.\n\n` +
+                        careerBar(economy.getUser(userId).workShifts),
                     flags: EPHEMERAL
                 });
             }
 
-            // Employé d'une entreprise : bonus de 20 %
             const job = economy.business.getEmployment(userId);
-            const task = pick(JOBS);
+            const challenge = makeChallenge();
+            const embed = new EmbedBuilder()
+                .setTitle("💼 Travail")
+                .setColor("Blue")
+                .setDescription(
+                    `${challenge.job}${job ? ` chez **${job.name}**` : ""}\n\n${challenge.prompt}\n\n` +
+                        `⏳ ${challenge.time / 1000} secondes · ⚡ prime si tu réponds en moins de ` +
+                        `${Math.floor((challenge.time * WORK.FAST_RATIO) / 1000)} s`
+                );
 
-            await interaction.reply({
-                embeds: [
-                    new EmbedBuilder()
-                        .setTitle("💼 Travail")
-                        .setColor("Blue")
-                        .setDescription(
-                            `${task.name}${job ? ` chez **${job.name}**` : ""}\n\nTape rapidement :\n\`${task.word}\`\n\n⏳ 10 secondes`
-                        )
-                ]
+            const res = await interaction.reply({
+                embeds: [embed],
+                components: challenge.kind === "math" ? [buttonRow(challenge)] : [],
+                withResponse: true
             });
+            const start = Date.now();
+            const { answer, elapsed, msg } = await awaitAnswer(interaction, challenge, res.resource.message, start);
+            const respond = (payload) => (msg ? msg.reply(payload) : interaction.followUp(payload));
 
-            const collected = await interaction.channel
-                .awaitMessages({ filter: (m) => m.author.id === userId, max: 1, time: 10000, errors: ["time"] })
-                .catch(() => null);
-
-            if (!collected) {
-                return interaction.followUp("⏰ Trop lent, pas de salaire cette fois.");
+            // Service raté : pas de salaire, mais on peut retenter plus tôt
+            if (answer === null || !checkAnswer(challenge, answer)) {
+                economy.shortenCooldown(userId, "lastWork", ECONOMY.WORK_COOLDOWN, WORK.FAIL_COOLDOWN);
+                return respond(
+                    `${answer === null ? "⏰ Trop lent" : "❌ Mauvaise réponse"}, pas de salaire cette fois.\n` +
+                        `La bonne réponse était **${challenge.answer}**. ` +
+                        `Tu peux retenter dans **${duration(WORK.FAIL_COOLDOWN)}**.`
+                );
             }
-            const msg = collected.first();
-            if (msg.content.trim().toUpperCase() !== task.word) {
-                return msg.reply("❌ Mauvaise réponse, pas de salaire cette fois.");
-            }
 
-            // Trop bu au bar : on peut rater son service
+            // Trop bu au bar : on peut rater son service (cooldown complet)
             const drunk = ivresseState(economy.bar.getIvresse(userId));
             if (drunk.workFail > 0 && Math.random() < drunk.workFail) {
-                return msg.reply(
+                return respond(
                     `${drunk.emoji} Tu es **${drunk.label.toLowerCase()}** : tu t'es endormi au travail. Pas de salaire cette fois.\n` +
                         "_Un ☕ café au `/bar` aide à dessoûler._"
                 );
             }
 
-            const { level } = economy.getUser(userId);
-            let gain = randInt(...ECONOMY.WORK_GAIN);
-            if (job) gain = Math.floor(gain * (1 + BUSINESS.WORK_BONUS));
-            gain = applyBonus(gain, level);
+            const user = economy.getUser(userId);
+            const grade = gradeFor(user.workShifts);
+            const fast = isFast(challenge, elapsed);
+            let gain = workPay(randInt(...ECONOMY.WORK_GAIN), {
+                businessBonus: job ? BUSINESS.WORK_BONUS : 0,
+                gradeBonus: grade.bonus,
+                fast
+            });
+            gain = applyBonus(gain, user.level);
             const beforeDrink = gain;
             gain = economy.bar.drinkBoost(userId, "gains", gain);
-            economy.addMoney(userId, gain);
+            const shifts = economy.recordWork(userId, gain);
+            const newGrade = gradeFor(shifts);
 
             // Une part en plus (non retirée à l'employé) va au coffre de l'entreprise
             const share = job ? Math.floor(gain * BUSINESS.WORK_SHARE) : 0;
             if (share > 0) economy.business.recordEmployeeWork(userId, share);
 
             const bonuses = [
-                ...(job ? [`entreprise +${Math.round(BUSINESS.WORK_BONUS * 100)} %`] : []),
-                ...(levelBonus(level) > 0 ? [`niveau ${formatBonus(level)}`] : []),
+                ...(grade.bonus > 0 ? [`${grade.name.toLowerCase()} ${pct(grade.bonus)}`] : []),
+                ...(fast ? [`rapidité ${pct(WORK.FAST_BONUS)}`] : []),
+                ...(job ? [`entreprise ${pct(BUSINESS.WORK_BONUS)}`] : []),
+                ...(levelBonus(user.level) > 0 ? [`niveau ${formatBonus(user.level)}`] : []),
                 ...(gain > beforeDrink ? [`bar +${money(gain - beforeDrink)}`] : [])
             ];
             const newTitles = syncTitles(economy, userId);
-            return msg.reply({
+            return respond({
                 content:
-                    `✅ Travail réussi\n💰 +${money(gain)}${bonuses.length ? ` (bonus ${bonuses.join(", ")})` : ""}` +
+                    `✅ Travail réussi${fast ? ` ⚡ en ${(elapsed / 1000).toFixed(1)} s` : ""}\n` +
+                    `💰 +${money(gain)}${bonuses.length ? ` (bonus ${bonuses.join(", ")})` : ""}` +
                     (share > 0
                         ? `\n🏢 +${money(share)} versés à **${job.name}** pour le titre d'employé du mois`
                         : "") +
+                    (newGrade.index > grade.index
+                        ? `\n🎉 **Promotion !** Tu passes ${newGrade.emoji} **${newGrade.name}** ` +
+                          `(salaire ${pct(newGrade.bonus)})`
+                        : "") +
+                    `\n${careerBar(shifts)}` +
                     (newTitles.length ? `\n${newTitlesText(newTitles)}` : ""),
                 allowedMentions: { parse: [] }
             });

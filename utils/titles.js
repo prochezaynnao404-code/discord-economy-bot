@@ -24,6 +24,7 @@ const CATEGORIES = {
     entreprise: "🏢 Entreprise",
     bar: "🍻 Bar",
     jeux: "🎮 Jeux",
+    travail: "💼 Travail",
     crime: "🦹 Crime",
     art: "🎨 Art",
     noel: "🎄 Noël",
@@ -292,6 +293,44 @@ const TITLES = [
         value: (c) => c.heistLoot
     },
 
+    // Travail (/work)
+    {
+        id: "bosseur",
+        name: "Bosseur",
+        rarity: "commun",
+        category: "travail",
+        hint: "Réussir 25 services avec /work",
+        goal: 25,
+        value: (c) => c.workShifts
+    },
+    {
+        id: "acharne",
+        name: "Acharné du boulot",
+        rarity: "rare",
+        category: "travail",
+        hint: "Réussir 150 services avec /work",
+        goal: 150,
+        value: (c) => c.workShifts
+    },
+    {
+        id: "directeur",
+        name: "Directeur général",
+        rarity: "epique",
+        category: "travail",
+        hint: "Atteindre le grade Directeur (300 services)",
+        goal: 300,
+        value: (c) => c.workShifts
+    },
+    {
+        id: "salaireministre",
+        name: "Salaire de ministre",
+        rarity: "legendaire",
+        category: "travail",
+        hint: "Gagner 10 000 000 $ avec /work",
+        goal: 10 * M,
+        value: (c) => c.workEarned
+    },
+
     // Art (dessin)
     {
         id: "artiste",
@@ -391,6 +430,8 @@ function titleContext(economy, userId) {
         heists: user.heists,
         heistsWon: user.heistsWon,
         heistLoot: user.heistLoot,
+        workShifts: user.workShifts,
+        workEarned: user.workEarned,
         jailCount: user.jailCount,
         works: economy.drawing.getDrawings(userId).length,
         likes: economy.drawing.likesReceived(userId),
