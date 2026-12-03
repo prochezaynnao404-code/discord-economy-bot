@@ -129,4 +129,28 @@ function bestMove(chess, depth) {
     return best[Math.floor(Math.random() * best.length)];
 }
 
-module.exports = { bestMove, evaluate };
+// Même calcul dans un thread séparé : la profondeur 3 prend plusieurs secondes et bloquerait
+// tout le bot (les autres commandes expireraient avec "Unknown interaction").
+// On rejoue l'historique (et pas seulement la position) pour garder les règles de répétition.
+function bestMoveAsync(chess, depth) {
+    if (depth <= 1) return Promise.resolve(bestMove(chess, depth));
+    const { Worker } = require("node:worker_threads");
+    const history = chess.history();
+    return new Promise((resolve) => {
+        const fallback = () => resolve(bestMove(chess, 1));
+        const worker = new Worker(require("node:path").join(__dirname, "chessAiWorker.js"), {
+            workerData: { history, depth }
+        });
+        worker.once("message", (san) => {
+            const move = san && chess.moves({ verbose: true }).find((m) => m.san === san);
+            if (move) resolve(move);
+            else fallback();
+        });
+        worker.once("error", (err) => {
+            console.error("❌ IA échecs (thread) :", err);
+            fallback();
+        });
+    });
+}
+
+module.exports = { bestMove, bestMoveAsync, evaluate };

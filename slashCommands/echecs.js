@@ -4,7 +4,7 @@ const { Chess } = require("chess.js");
 
 const { setupMatch, runTurnGame, commonButtons, recordResult, resultText } = require("../utils/games/session");
 const { renderChess } = require("../utils/games/render");
-const { bestMove } = require("../utils/games/chessAi");
+const { bestMoveAsync } = require("../utils/games/chessAi");
 const {
     QUADRANT_BY_ID,
     PROMOTIONS,
@@ -321,7 +321,7 @@ module.exports = {
                     : click.reply({ content: "❌ Tu ne participes pas à cette partie.", flags: EPHEMERAL })
                 ).catch(() => {}),
             async botPlay(s) {
-                const move = bestMove(s.chess, DEPTH[level]);
+                const move = await bestMoveAsync(s.chess, DEPTH[level]);
                 const played = s.chess.move(move);
                 s.lastMove = played;
                 checkEnd(s);

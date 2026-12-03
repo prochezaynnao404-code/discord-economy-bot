@@ -55,7 +55,15 @@ async function setupMatch(interaction, { game, allowBot = true, allowPvp = true 
         return {
             vsBot: true,
             players: [human, { id: botUser.id, name: botUser.username, mention: `${botUser}`, isBot: true }],
-            respond: async (payload) => (await interaction.reply({ ...payload, withResponse: true })).resource.message
+            respond: async (payload) => {
+                try {
+                    return (await interaction.reply({ ...payload, withResponse: true })).resource.message;
+                } catch (err) {
+                    // Interaction expirée : la partie n'a pas commencé, on libère le joueur
+                    unlockPlayers([me.id]);
+                    throw err;
+                }
+            }
         };
     }
 
@@ -72,12 +80,19 @@ async function setupMatch(interaction, { game, allowBot = true, allowPvp = true 
         new ButtonBuilder().setCustomId("invite_no").setLabel("Refuser").setStyle(ButtonStyle.Danger)
     );
 
-    const response = await interaction.reply({
-        content: `🎮 ${opponent}, ${me} te défie à **${game}** ! Tu acceptes ? (60 s)`,
-        components: [row],
-        allowedMentions: { users: [opponent.id] },
-        withResponse: true
-    });
+    let response;
+    try {
+        response = await interaction.reply({
+            content: `🎮 ${opponent}, ${me} te défie à **${game}** ! Tu acceptes ? (60 s)`,
+            components: [row],
+            allowedMentions: { users: [opponent.id] },
+            withResponse: true
+        });
+    } catch (err) {
+        // Interaction expirée : sans ça, les deux joueurs resteraient bloqués « en partie »
+        unlockPlayers([me.id, opponent.id]);
+        throw err;
+    }
 
     const click = await response.resource.message
         .awaitMessageComponent({
@@ -118,7 +133,12 @@ async function setupMatch(interaction, { game, allowBot = true, allowPvp = true 
         vsBot: false,
         players,
         respond: async (payload) => {
-            await click.update({ content: "", ...payload });
+            try {
+                await click.update({ content: "", ...payload });
+            } catch (err) {
+                unlockPlayers([me.id, opponent.id]);
+                throw err;
+            }
             return click.message;
         }
     };
