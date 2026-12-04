@@ -1,8 +1,17 @@
 const { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder } = require("discord.js");
 const { EmbedBuilder } = require("../utils/theme");
 
-const { EPHEMERAL, money } = require("../utils/helpers");
-const { DRINKS, EFFECT_LABELS, IVRESSE, ivresseState, soberAt, percent } = require("../utils/bar");
+const { EPHEMERAL, money, duration } = require("../utils/helpers");
+const {
+    DRINKS,
+    TIME_POTION,
+    POTION_TARGETS,
+    EFFECT_LABELS,
+    IVRESSE,
+    ivresseState,
+    soberAt,
+    percent
+} = require("../utils/bar");
 
 const ts = (ms, style = "R") => `<t:${Math.floor(ms / 1000)}:${style}>`;
 const NO_PINGS = { parse: [] };
@@ -40,7 +49,11 @@ function menuEmbed(economy, userId) {
                             `${d.emoji} **${d.name}** — ${money(d.price)}\n` +
                             `└ ${effectText(d)} · ${ivresseText(d)}\n└ _${d.line}_`
                     )
-                    .join("\n")
+                    .join("\n") +
+                `\n\n${TIME_POTION.emoji} **${TIME_POTION.name}** — ${money(TIME_POTION.price)}\n` +
+                `└ Remet à zéro l'attente de ${Object.values(POTION_TARGETS)
+                    .map((t) => `\`${t.label}\``)
+                    .join(", ")} · avec \`/bar potion\`\n└ _${TIME_POTION.line}_`
         )
         .addFields(
             { name: "👛 Portefeuille", value: money(wallet), inline: true },
@@ -132,6 +145,25 @@ module.exports = {
                 .setDescription("Voir tes effets actifs et ton ivresse")
                 .addUserOption((o) => o.setName("joueur").setDescription("Joueur à consulter"))
         )
+        .addSubcommand((s) =>
+            s
+                .setName("potion")
+                .setDescription(
+                    `${TIME_POTION.emoji} Potion du temps (${TIME_POTION.price.toLocaleString("fr-FR")} $) : efface l'attente d'une commande`
+                )
+                .addStringOption((o) =>
+                    o
+                        .setName("commande")
+                        .setDescription("La commande dont l'attente est remise à zéro")
+                        .setRequired(true)
+                        .addChoices(
+                            Object.entries(POTION_TARGETS).map(([key, t]) => ({
+                                name: `${t.emoji} ${t.label}`,
+                                value: key
+                            }))
+                        )
+                )
+        )
         .addSubcommand((s) => s.setName("classement").setDescription("Les meilleurs clients du bar")),
 
     async execute(interaction) {
@@ -149,6 +181,30 @@ module.exports = {
                 content: text,
                 flags: ok ? undefined : EPHEMERAL,
                 allowedMentions: ok && target.id !== buyer.id ? { users: [target.id] } : NO_PINGS
+            });
+        }
+
+        if (sub === "potion") {
+            const key = interaction.options.getString("commande");
+            const target = POTION_TARGETS[key];
+            const result = economy.bar.drinkTimePotion(buyer.id, key);
+            if (result.status === "ready") {
+                return interaction.reply({
+                    content: `✅ \`${target.label}\` est déjà disponible : garde ton argent.`,
+                    flags: EPHEMERAL
+                });
+            }
+            if (result.status === "money") {
+                return interaction.reply({
+                    content: `❌ Il te faut ${money(TIME_POTION.price)} en poche.`,
+                    flags: EPHEMERAL
+                });
+            }
+            return interaction.reply({
+                content:
+                    `${TIME_POTION.emoji} ${buyer} boit une **${TIME_POTION.name}**. _${TIME_POTION.line}_\n` +
+                    `⏳ ${duration(result.saved)} d'attente effacée : \`${target.label}\` est disponible !`,
+                allowedMentions: NO_PINGS
             });
         }
 

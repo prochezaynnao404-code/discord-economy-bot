@@ -1,4 +1,4 @@
-const { DRINKS, IVRESSE, currentIvresse } = require("../bar");
+const { DRINKS, TIME_POTION, POTION_TARGETS, IVRESSE, currentIvresse } = require("../bar");
 
 function migrateBar(db) {
     db.exec(`
@@ -83,6 +83,24 @@ class BarRepo {
                 this.db.prepare("UPDATE users SET drinksOffered = drinksOffered + 1 WHERE userId = ?").run(buyerId);
             }
             return { status: "ok", effects, ivresse, before };
+        })();
+    }
+
+    // Potion du temps : l'attente de la commande `key` est effacée (payé seulement s'il y a une attente)
+    // status : "ok" | "ready" | "money"
+    drinkTimePotion(userId, key, now = Date.now()) {
+        const target = POTION_TARGETS[key];
+        if (!target) throw new Error(`Commande invalide : ${key}`);
+        return this.db.transaction(() => {
+            const user = this.users.getUser(userId);
+            const remaining = user[target.column] + target.cooldown - now;
+            if (remaining <= 0) return { status: "ready" };
+            if (!this.users.takeMoney(userId, TIME_POTION.price)) return { status: "money" };
+            // Dernier usage reculé d'un cooldown complet : disponible tout de suite (la série du daily est gardée)
+            this.db
+                .prepare(`UPDATE users SET ${target.column} = ?, drinks = drinks + 1 WHERE userId = ?`)
+                .run(now - target.cooldown, userId);
+            return { status: "ok", saved: remaining };
         })();
     }
 

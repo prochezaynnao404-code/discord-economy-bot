@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 
 const { Economy } = require("../utils/db");
-const { DRINKS, IVRESSE, currentIvresse, ivresseState } = require("../utils/bar");
+const { DRINKS, TIME_POTION, POTION_TARGETS, IVRESSE, currentIvresse, ivresseState } = require("../utils/bar");
 
 const MIN = 60 * 1000;
 
@@ -73,4 +73,33 @@ test("offrir : l'acheteur paie, le joueur reçoit l'effet", () => {
     assert.strictEqual(eco.bar.drinkBoost("a", "xp", 100, MIN), 100);
     assert.strictEqual(eco.getUser("a").drinksOffered, 1);
     assert.strictEqual(eco.getUser("b").drinks, 1);
+});
+
+test("potion du temps : efface l'attente, payée seulement si besoin", () => {
+    const eco = fresh();
+    const hour = 60 * MIN;
+    const t0 = 100 * hour;
+    // Pas d'attente en cours : rien n'est payé
+    assert.strictEqual(eco.bar.drinkTimePotion("a", "work", t0).status, "ready");
+    assert.strictEqual(eco.getUser("a").money, 10_000_000);
+
+    assert.strictEqual(eco.tryCooldown("a", "lastWork", POTION_TARGETS.work.cooldown, t0), 0);
+    const r = eco.bar.drinkTimePotion("a", "work", t0 + 10 * MIN);
+    assert.strictEqual(r.status, "ok");
+    assert.strictEqual(r.saved, POTION_TARGETS.work.cooldown - 10 * MIN);
+    assert.strictEqual(eco.getUser("a").money, 10_000_000 - TIME_POTION.price);
+    assert.strictEqual(eco.tryCooldown("a", "lastWork", POTION_TARGETS.work.cooldown, t0 + 10 * MIN), 0);
+
+    // Daily : la série est conservée
+    eco.claimDaily("a", { reward: 100, streakMax: 10, cooldown: 24 * hour }, t0);
+    eco.bar.drinkTimePotion("a", "daily", t0 + hour);
+    const d = eco.claimDaily("a", { reward: 100, streakMax: 10, cooldown: 24 * hour }, t0 + hour);
+    assert.strictEqual(d.ok, true);
+    assert.strictEqual(d.streak, 2);
+
+    // Pas assez d'argent
+    const poor = new Economy(":memory:");
+    poor.tryCooldown("p", "lastRob", POTION_TARGETS.rob.cooldown, t0);
+    assert.strictEqual(poor.bar.drinkTimePotion("p", "rob", t0 + 1).status, "money");
+    assert.throws(() => eco.bar.drinkTimePotion("a", "money", t0));
 });

@@ -6,9 +6,13 @@ BAR
   rafraîchit la durée ; un effet plus faible est ignoré
 - L'alcool rend ivre : /work peut rater, et au-delà d'un seuil
   le barman refuse de servir. L'ivresse redescend avec le temps.
+- La potion du temps remet à zéro l'attente d'une commande au choix
 - L'argent dépensé au bar est détruit (anti-inflation)
 ==================================================
 */
+
+const { ECONOMY } = require("../config");
+const { HEIST } = require("./heist");
 
 const MIN = 60 * 1000;
 
@@ -78,6 +82,22 @@ const DRINKS = {
     }
 };
 
+// Potion du temps : l'attente de la commande choisie est remise à zéro
+const TIME_POTION = {
+    emoji: "🧪",
+    name: "Potion du temps",
+    price: 100_000,
+    line: "Une fiole bleutée qui fait tourner les aiguilles à l'envers."
+};
+
+// Commandes dont on peut effacer l'attente (colonne de users qui stocke le dernier usage)
+const POTION_TARGETS = {
+    work: { label: "/work", emoji: "💼", column: "lastWork", cooldown: ECONOMY.WORK_COOLDOWN },
+    daily: { label: "/daily", emoji: "🎁", column: "lastDaily", cooldown: 24 * 60 * MIN },
+    rob: { label: "/rob", emoji: "🦹", column: "lastRob", cooldown: ECONOMY.ROB_COOLDOWN },
+    braquage: { label: "/braquage", emoji: "🏦", column: "lastHeist", cooldown: HEIST.COOLDOWN }
+};
+
 const EFFECT_LABELS = { gains: "💰 Gains", xp: "✨ XP" };
 
 const IVRESSE = {
@@ -108,4 +128,14 @@ function soberAt(value, at) {
 
 const percent = (value) => `+${Math.round(value * 100)} %`;
 
-module.exports = { DRINKS, EFFECT_LABELS, IVRESSE, currentIvresse, ivresseState, soberAt, percent };
+module.exports = {
+    DRINKS,
+    TIME_POTION,
+    POTION_TARGETS,
+    EFFECT_LABELS,
+    IVRESSE,
+    currentIvresse,
+    ivresseState,
+    soberAt,
+    percent
+};
