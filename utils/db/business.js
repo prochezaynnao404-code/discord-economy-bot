@@ -1,5 +1,7 @@
-const { UPGRADES, BOTS, businessStats, accruedPassive, monthKey } = require("../business");
+const { BUSINESS, UPGRADES, BOTS, businessStats, accruedPassive, monthKey } = require("../business");
 const { addColumns } = require("./columns");
+
+const PAY_LOG_KEEP = 30 * 24 * 60 * 60 * 1000;
 
 // Colonnes ajoutées aux tables existantes (entreprises v2)
 const BUSINESS_COLUMNS = {
@@ -11,6 +13,7 @@ const BUSINESS_COLUMNS = {
     vault: "INTEGER NOT NULL DEFAULT 0", // parts des employés et livraisons de l'usine (non plafonné)
     lastSettle: "INTEGER NOT NULL DEFAULT 0",
     totalEarned: "INTEGER NOT NULL DEFAULT 0",
+    salary: "INTEGER NOT NULL DEFAULT 0", // salaire quotidien de chaque employé, choisi par le patron
     // Profil public (NULL = non renseigné ; couleur NULL = automatique)
     slogan: "TEXT",
     description: "TEXT",
@@ -20,7 +23,9 @@ const BUSINESS_COLUMNS = {
 const PROFILE_COLUMNS = new Set(["name", "slogan", "description", "sector", "color"]);
 const EMPLOYEE_COLUMNS = {
     contributed: "INTEGER NOT NULL DEFAULT 0",
-    works: "INTEGER NOT NULL DEFAULT 0"
+    works: "INTEGER NOT NULL DEFAULT 0",
+    salaryEarned: "INTEGER NOT NULL DEFAULT 0", // salaires reçus depuis l'embauche
+    factoryEarned: "INTEGER NOT NULL DEFAULT 0" // parts des livraisons de l'usine reçues
 };
 
 function migrateBusiness(db) {
@@ -60,6 +65,17 @@ function migrateBusiness(db) {
             prize INTEGER NOT NULL,
             PRIMARY KEY (month, businessId)
         );
+        -- Historique de paye des employés (salaire, part de l'usine, prime), gardé 30 jours
+        CREATE TABLE IF NOT EXISTS pay_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            businessId INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+            userId TEXT NOT NULL,
+            kind TEXT NOT NULL, -- "salaire" | "usine" | "prime"
+            amount INTEGER NOT NULL,
+            at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_pay_log_user ON pay_log(userId, at);
+        CREATE INDEX IF NOT EXISTS idx_pay_log_business ON pay_log(businessId, at);
         -- Logo importé (PNG), à part : lire "businesses" ne charge pas l'image.
         -- Pas de ligne = logo créé automatiquement.
         CREATE TABLE IF NOT EXISTS business_icons (
@@ -163,6 +179,88 @@ class BusinessRepo {
             if (amount > 0) this.money.addMoney(ownerId, amount);
             return { amount, passive: view.passive, vault: view.biz.vault };
         })();
+    }
+
+    // Salaire quotidien versé à chaque employé. "ok" | "none" | "invalid"
+    setSalary(ownerId, amount) {
+        if (!Number.isInteger(amount) || amount < 0 || amount > BUSINESS.SALARY_MAX) return "invalid";
+        const result = this.db.prepare("UPDATE businesses SET salary = ? WHERE ownerId = ?").run(amount, ownerId);
+        return result.changes ? "ok" : "none";
+    }
+
+    // Paie du jour : chaque employé (du plus ancien au plus récent) reçoit son salaire, pris dans le coffre
+    // puis dans le revenu passif. Plus assez d'argent : les suivants ne sont pas payés.
+    // Renvoie [{ businessId, businessName, ownerId, salary, paid: [userId], unpaid: [userId] }]
+    runPayroll(now = Date.now()) {
+        return this.db.transaction(() => {
+            const results = [];
+            this.db.prepare("DELETE FROM pay_log WHERE at < ?").run(now - PAY_LOG_KEEP);
+            const businesses = this.db.prepare("SELECT id FROM businesses WHERE salary > 0").all();
+            const pay = this.db.prepare(
+                "UPDATE employees SET salaryEarned = salaryEarned + ? WHERE businessId = ? AND userId = ?"
+            );
+            for (const { id } of businesses) {
+                const view = this.settleBusiness(id, now);
+                const employees = [...view.employees].sort((a, b) => a.hiredAt - b.hiredAt);
+                if (!employees.length) continue;
+                const { salary } = view.biz;
+                let vault = view.biz.vault;
+                let pending = view.passive;
+                const paid = [];
+                const unpaid = [];
+                for (const e of employees) {
+                    if (vault + pending < salary) {
+                        unpaid.push(e.userId);
+                        continue;
+                    }
+                    const fromVault = Math.min(vault, salary);
+                    vault -= fromVault;
+                    pending -= salary - fromVault;
+                    this.money.addMoney(e.userId, salary);
+                    pay.run(salary, id, e.userId);
+                    this.logPay(id, e.userId, "salaire", salary, now);
+                    paid.push(e.userId);
+                }
+                this.db.prepare("UPDATE businesses SET vault = ?, pending = ? WHERE id = ?").run(vault, pending, id);
+                results.push({
+                    businessId: id,
+                    businessName: view.biz.name,
+                    ownerId: view.biz.ownerId,
+                    salary,
+                    paid,
+                    unpaid
+                });
+            }
+            return results;
+        })();
+    }
+
+    // ---------- Historique de paye ----------
+
+    logPay(businessId, userId, kind, amount, now = Date.now()) {
+        this.db
+            .prepare("INSERT INTO pay_log (businessId, userId, kind, amount, at) VALUES (?, ?, ?, ?, ?)")
+            .run(businessId, userId, kind, amount, now);
+    }
+
+    // Paye reçue par un joueur depuis `since` (toutes entreprises confondues), la plus récente d'abord
+    payHistory(userId, since) {
+        return this.db
+            .prepare(
+                `SELECT p.*, b.name AS businessName FROM pay_log p JOIN businesses b ON b.id = p.businessId
+                 WHERE p.userId = ? AND p.at >= ? ORDER BY p.at DESC, p.id DESC`
+            )
+            .all(userId, since);
+    }
+
+    // Paye versée par une entreprise depuis `since` : totaux par employé et par type
+    businessPayTotals(businessId, since) {
+        return this.db
+            .prepare(
+                `SELECT userId, kind, SUM(amount) AS total, COUNT(*) AS n FROM pay_log
+                 WHERE businessId = ? AND at >= ? GROUP BY userId, kind`
+            )
+            .all(businessId, since);
     }
 
     // "ok" | "none" | "max" | "money"
@@ -305,6 +403,7 @@ class BusinessRepo {
                 const prize = prizeOf(top.contributed);
                 if (insert.run(month, biz.id, top.userId, top.works, top.contributed, prize).changes !== 1) continue;
                 this.money.addMoney(top.userId, prize);
+                this.logPay(biz.id, top.userId, "prime", prize);
                 winners.push({
                     businessId: biz.id,
                     businessName: biz.name,

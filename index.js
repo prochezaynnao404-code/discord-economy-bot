@@ -10,7 +10,8 @@ const { Economy } = require("./utils/db");
 const { EPHEMERAL, randInt } = require("./utils/helpers");
 const { startAntiNuke } = require("./security/antiNuke");
 const { startWealthTax } = require("./utils/tax");
-const { startEmployeeOfMonth } = require("./utils/business");
+const { startEmployeeOfMonth, startPayroll } = require("./utils/business");
+const { startLoanCollector } = require("./utils/loans");
 const { applyBonus } = require("./utils/levels");
 const { announceLevelUp } = require("./utils/levelRender");
 const { setBrand } = require("./utils/theme");
@@ -109,6 +110,18 @@ startWealthTax(client, economy);
 // =========================
 
 startEmployeeOfMonth(client, economy);
+
+// =========================
+// ENTREPRISES : SALAIRES (chaque jour à minuit)
+// =========================
+
+startPayroll(client, economy);
+
+// =========================
+// PRÊTS : SAISIES EN CAS DE RETARD (toutes les minutes)
+// =========================
+
+startLoanCollector(client, economy);
 
 // =========================
 // TEMPS VOCAL (une seule source de vérité)

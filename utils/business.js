@@ -2,6 +2,7 @@ const { Events } = require("discord.js");
 
 const { ECONOMY } = require("../config");
 const { zonedToUtc } = require("./tax");
+const { dayKey } = require("./factory");
 
 /*
 ==================================================
@@ -12,6 +13,8 @@ ENTREPRISES
 - Les employés humains reversent une part de leurs /work au coffre
 - Chaque mois, l'employé ayant le plus rapporté devient
   « employé du mois » et touche une prime
+- Salaire fixe choisi par le patron, versé chaque jour à minuit
+  (heure de Paris) depuis le coffre puis le revenu passif
 ==================================================
 */
 
@@ -24,7 +27,8 @@ const BUSINESS = {
     EMPLOYEE_BONUS: 0.05, // +5 % de revenu passif par employé humain
     WORK_SHARE: 0.35, // part du salaire /work reversée au coffre (créée, pas retirée à l'employé)
     WORK_BONUS: 0.2, // bonus de salaire pour un employé
-    EMPLOYEE_OF_MONTH: { BASE: 25_000, SHARE: 0.1 }
+    EMPLOYEE_OF_MONTH: { BASE: 25_000, SHARE: 0.1 },
+    SALARY_MAX: 100_000 // salaire quotidien maximum par employé
 };
 
 const UPGRADES = {
@@ -168,6 +172,60 @@ async function runEmployeeOfMonth(client, economy, month) {
     return winners;
 }
 
+/*
+---------- Salaires (chaque jour à minuit, heure de Paris) ----------
+*/
+
+const LAST_PAYROLL_KEY = "business.payroll.lastDay";
+
+async function runPayroll(client, economy, now = Date.now()) {
+    const results = economy.business.runPayroll(now);
+    const unpaidCount = results.reduce((sum, r) => sum + r.unpaid.length, 0);
+    console.log(`💵 Salaires : ${results.length} entreprise(s), ${unpaidCount} salaire(s) impayé(s)`);
+    const dm = async (id, content) => {
+        const user = await client.users.fetch(id).catch(() => null);
+        await user?.send({ content, allowedMentions: { parse: [] } }).catch(() => {});
+    };
+    for (const r of results) {
+        if (!r.unpaid.length) continue;
+        const salary = r.salary.toLocaleString("fr-FR");
+        await dm(
+            r.ownerId,
+            `⚠️ **${r.businessName}** n'avait pas assez d'argent pour payer ${r.unpaid.length} salaire(s) de ${salary} $ ` +
+                "aujourd'hui. Le coffre et le revenu passif servent à payer les employés : baisse le salaire " +
+                "avec `/entreprise salaire` ou laisse le coffre se remplir."
+        );
+        for (const id of r.unpaid) {
+            await dm(id, `⚠️ **${r.businessName}** n'a pas pu te verser ton salaire de ${salary} $ aujourd'hui.`);
+        }
+    }
+    return results;
+}
+
+function startPayroll(client, economy) {
+    if (!economy.getSetting(LAST_PAYROLL_KEY)) economy.setSetting(LAST_PAYROLL_KEY, dayKey());
+
+    let running = false;
+    const check = async () => {
+        if (running) return;
+        const today = dayKey();
+        if (economy.getSetting(LAST_PAYROLL_KEY) === today) return;
+        running = true;
+        try {
+            // On marque le jour avant de payer : jamais deux paies le même jour
+            economy.setSetting(LAST_PAYROLL_KEY, today);
+            await runPayroll(client, economy);
+        } catch (err) {
+            console.error("❌ Erreur salaires :", err);
+        } finally {
+            running = false;
+        }
+    };
+
+    client.once(Events.ClientReady, check);
+    setInterval(check, 60 * 1000).unref();
+}
+
 function startEmployeeOfMonth(client, economy) {
     if (!economy.getSetting(LAST_MONTH_KEY)) economy.setSetting(LAST_MONTH_KEY, monthKey());
 
@@ -206,5 +264,7 @@ module.exports = {
     nextMonthStart,
     employeeOfMonthPrize,
     runEmployeeOfMonth,
-    startEmployeeOfMonth
+    startEmployeeOfMonth,
+    runPayroll,
+    startPayroll
 };

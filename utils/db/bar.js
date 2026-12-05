@@ -86,8 +86,18 @@ class BarRepo {
         })();
     }
 
-    // Potion du temps : l'attente de la commande `key` est effacée (payé seulement s'il y a une attente)
-    // status : "ok" | "ready" | "money"
+    // Potion du temps à emporter : rangée dans l'inventaire (revendable sur /marche). "ok" | "money"
+    buyTimePotion(userId) {
+        return this.db.transaction(() => {
+            if (!this.users.takeMoney(userId, TIME_POTION.price)) return "money";
+            this.users.addItem(userId, TIME_POTION.item);
+            return "ok";
+        })();
+    }
+
+    // Potion du temps : l'attente de la commande `key` est effacée. Une potion de l'inventaire est bue
+    // en priorité, sinon elle est payée (seulement s'il y a une attente).
+    // status : "ok" | "ready" | "money" ; fromInventory : potion prise dans l'inventaire
     drinkTimePotion(userId, key, now = Date.now()) {
         const target = POTION_TARGETS[key];
         if (!target) throw new Error(`Commande invalide : ${key}`);
@@ -95,12 +105,13 @@ class BarRepo {
             const user = this.users.getUser(userId);
             const remaining = user[target.column] + target.cooldown - now;
             if (remaining <= 0) return { status: "ready" };
-            if (!this.users.takeMoney(userId, TIME_POTION.price)) return { status: "money" };
+            const fromInventory = this.users.takeItem(userId, TIME_POTION.item);
+            if (!fromInventory && !this.users.takeMoney(userId, TIME_POTION.price)) return { status: "money" };
             // Dernier usage reculé d'un cooldown complet : disponible tout de suite (la série du daily est gardée)
             this.db
                 .prepare(`UPDATE users SET ${target.column} = ?, drinks = drinks + 1 WHERE userId = ?`)
                 .run(now - target.cooldown, userId);
-            return { status: "ok", saved: remaining };
+            return { status: "ok", saved: remaining, fromInventory };
         })();
     }
 

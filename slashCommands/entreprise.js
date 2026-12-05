@@ -25,6 +25,7 @@ const {
 const { LIMITS, SECTORS, PALETTE, embedColor, parseColor, cleanText, importIcon } = require("../utils/businessProfile");
 const { businessIcon, renderBusinessCard } = require("../utils/businessRender");
 const { openFactoryPanel } = require("../utils/factoryPanel");
+const { FACTORY } = require("../utils/factory");
 
 const ts = (ms, style = "R") => `<t:${Math.floor(ms / 1000)}:${style}>`;
 const NO_PINGS = { parse: [] };
@@ -202,7 +203,8 @@ async function staffPage(view, client, confirm) {
     const { biz, employees, stats } = view;
     const lines = employees.map(
         (e, i) =>
-            `${MEDALS[i] || "▫️"} <@${e.userId}> — ${money(e.contributed)} rapportés · ${e.works} service(s) · depuis ${ts(e.hiredAt)}`
+            `${MEDALS[i] || "▫️"} <@${e.userId}> — ${money(e.contributed)} rapportés · ${e.works} service(s) · depuis ${ts(e.hiredAt)}\n` +
+            `└ 💵 ${money(e.salaryEarned)} de salaire · 🏭 ${money(e.factoryEarned)} de l'usine`
     );
 
     const embed = new EmbedBuilder()
@@ -210,6 +212,10 @@ async function staffPage(view, client, confirm) {
         .setColor("Green")
         .setDescription(
             (lines.length ? lines.join("\n") : "_Aucun employé humain pour l'instant._") +
+                `\n\n**💵 Salaire : ${money(biz.salary)} / jour** par employé` +
+                (biz.salary ? ` (${money(biz.salary * employees.length)} / jour au total)` : "") +
+                "\nVersé à minuit depuis le coffre puis le revenu passif. Change-le avec `/entreprise salaire`." +
+                `\n🏭 Les employés touchent aussi **${Math.round(FACTORY.WORKER_SHARE * 100)} %** des livraisons de l'usine, selon les caisses qu'ils ont fabriquées.` +
                 "\n\n**Pourquoi recruter ?**\n" +
                 `• Chaque employé ajoute **+${Math.round(BUSINESS.EMPLOYEE_BONUS * 100)} %** au revenu passif\n` +
                 `• À chaque \`/work\`, **${Math.round(BUSINESS.WORK_SHARE * 100)} %** de son salaire est versé en plus dans ton coffre\n` +
@@ -347,7 +353,9 @@ async function sendJobOffer(source, ownerId, target, { followUp = false } = {}) 
                 .setColor("Blurple")
                 .setDescription(
                     `${target}, **${biz.name}** (patron : <@${ownerId}>) te propose un emploi !\n\n` +
+                        (biz.salary ? `• **${money(biz.salary)} / jour** de salaire 💵\n` : "") +
                         `• **+${Math.round(BUSINESS.WORK_BONUS * 100)} %** de salaire sur \`/work\`\n` +
+                        `• **${Math.round(FACTORY.WORKER_SHARE * 100)} %** des livraisons de l'usine, selon tes caisses fabriquées 🏭\n` +
                         "• Une prime si tu deviens **employé du mois** 🏆\n" +
                         `• Revenu de l'entreprise : ${money(view.stats.hourly)} / h`
                 )
@@ -437,10 +445,20 @@ async function employeeMenu(interaction, job) {
                   : "")
             : "Pas encore de `/work` ce mois-ci. Au boulot !"
     });
-    embed.addFields({
-        name: "🏭 Usine",
-        value: "Fabrique des caisses avec toute l'équipe : `/entreprise usine`"
-    });
+    embed.addFields(
+        {
+            name: "💵 Ta paye",
+            value:
+                (biz.salary ? `Salaire : **${money(biz.salary)} / jour**, versé à minuit` : "Pas de salaire fixe") +
+                `\nReçu depuis ton arrivée : ${money(job.salaryEarned)} de salaire · ${money(job.factoryEarned)} de l'usine`
+        },
+        {
+            name: "🏭 Usine",
+            value:
+                "Fabrique des caisses avec toute l'équipe : `/entreprise usine`\n" +
+                `À chaque livraison, tu touches ta part des ${Math.round(FACTORY.WORKER_SHARE * 100)} % réservés aux employés.`
+        }
+    );
     embed.setFooter({
         text: `Depuis ton arrivée : ${money(job.contributed)} rapportés en ${job.works} service(s)`
     });
@@ -630,6 +648,97 @@ async function editProfile(interaction) {
     });
 }
 
+/*
+==================================================
+HISTORIQUE DE PAYE (7 jours)
+==================================================
+*/
+
+const PAY_KINDS = {
+    salaire: { emoji: "💵", label: "Salaires" },
+    usine: { emoji: "🏭", label: "Usine" },
+    prime: { emoji: "🏆", label: "Primes" }
+};
+const WEEK = 7 * 24 * HOUR;
+
+async function showPayHistory(interaction) {
+    const economy = interaction.client.economy;
+    const userId = interaction.user.id;
+    const since = Date.now() - WEEK;
+    const owned = economy.business.getBusinessByOwner(userId);
+
+    if (owned) {
+        // Patron : ce que l'entreprise a versé à chaque employé
+        const rows = economy.business.businessPayTotals(owned.id, since);
+        const byUser = new Map();
+        for (const r of rows) {
+            const u = byUser.get(r.userId) || { total: 0 };
+            u[r.kind] = r.total;
+            u.total += r.total;
+            byUser.set(r.userId, u);
+        }
+        const sorted = [...byUser.entries()].sort((a, b) => b[1].total - a[1].total);
+        const kindTotals = Object.keys(PAY_KINDS).map((k) => [
+            k,
+            rows.filter((r) => r.kind === k).reduce((s, r) => s + r.total, 0)
+        ]);
+        const embed = new EmbedBuilder()
+            .setTitle(`🧾 Paye versée par ${owned.name} — 7 jours`)
+            .setColor("Green")
+            .setDescription(
+                (sorted
+                    .map(
+                        ([id, u]) =>
+                            `<@${id}> — **${money(u.total)}**\n└ ` +
+                            Object.entries(PAY_KINDS)
+                                .map(([k, kind]) => `${kind.emoji} ${money(u[k] || 0)}`)
+                                .join(" · ")
+                    )
+                    .join("\n") || "_Aucune paye versée ces 7 derniers jours._") +
+                    `\n\nSalaire actuel : **${money(owned.salary)} / jour** (\`/entreprise salaire\`)`
+            )
+            .addFields(
+                kindTotals.map(([k, total]) => ({
+                    name: `${PAY_KINDS[k].emoji} ${PAY_KINDS[k].label}`,
+                    value: money(total),
+                    inline: true
+                }))
+            );
+        return interaction.reply({ embeds: [embed], flags: EPHEMERAL, allowedMentions: { parse: [] } });
+    }
+
+    // Employé (ou ancien employé) : ce qu'il a reçu
+    const entries = economy.business.payHistory(userId, since);
+    if (!entries.length && !economy.business.getEmployment(userId)) {
+        return interaction.reply({
+            content: "❌ Tu n'as reçu aucune paye ces 7 derniers jours (et tu n'as pas d'emploi).",
+            flags: EPHEMERAL
+        });
+    }
+    const totals = Object.fromEntries(Object.keys(PAY_KINDS).map((k) => [k, 0]));
+    for (const e of entries) totals[e.kind] += e.amount;
+    const total = Object.values(totals).reduce((a, b) => a + b, 0);
+    const lines = entries
+        .slice(0, 20)
+        .map((e) => `${PAY_KINDS[e.kind]?.emoji || "•"} **${money(e.amount)}** · ${e.businessName} ${ts(e.at)}`);
+    const embed = new EmbedBuilder()
+        .setTitle("🧾 Ta paye — 7 derniers jours")
+        .setColor("Green")
+        .setDescription(
+            `**Total : ${money(total)}**\n\n` +
+                (lines.join("\n") || "_Rien pour l'instant._") +
+                (entries.length > 20 ? `\n… et ${entries.length - 20} autre(s)` : "")
+        )
+        .addFields(
+            Object.entries(PAY_KINDS).map(([k, kind]) => ({
+                name: `${kind.emoji} ${kind.label}`,
+                value: money(totals[k]),
+                inline: true
+            }))
+        );
+    return interaction.reply({ embeds: [embed], flags: EPHEMERAL });
+}
+
 function introEmbed() {
     return new EmbedBuilder()
         .setTitle("🏢 Créer ton entreprise")
@@ -743,6 +852,22 @@ module.exports = {
                 .setDescription("Voir l'entreprise d'un joueur")
                 .addUserOption((o) => o.setName("joueur").setDescription("Patron ou employé").setRequired(true))
         )
+        .addSubcommand((s) =>
+            s
+                .setName("salaire")
+                .setDescription("[Fondateur] Salaire versé chaque jour à chaque employé, depuis le coffre")
+                .addIntegerOption((o) =>
+                    o
+                        .setName("montant")
+                        .setDescription("Salaire quotidien par employé (0 pour aucun)")
+                        .setRequired(true)
+                        .setMinValue(0)
+                        .setMaxValue(BUSINESS.SALARY_MAX)
+                )
+        )
+        .addSubcommand((s) =>
+            s.setName("paye").setDescription("Historique de paye des 7 derniers jours (salaires, usine, primes)")
+        )
         .addSubcommand((s) => s.setName("classement").setDescription("Les entreprises les plus rentables")),
 
     async autocomplete(interaction) {
@@ -793,6 +918,28 @@ module.exports = {
                     "Ouvre ton tableau de bord avec `/entreprise menu`, fais tourner l'usine avec `/entreprise usine` " +
                     "et personnalise ton profil (logo, slogan, couleur…) avec `/entreprise modifier`.",
                 allowedMentions: NO_PINGS
+            });
+        }
+
+        if (sub === "paye") return showPayHistory(interaction);
+
+        if (sub === "salaire") {
+            const amount = interaction.options.getInteger("montant");
+            const status = economy.business.setSalary(userId, amount);
+            if (status === "none") {
+                return interaction.reply({ content: "❌ Tu n'as pas d'entreprise.", flags: EPHEMERAL });
+            }
+            if (status !== "ok") return interaction.reply({ content: "❌ Montant invalide.", flags: EPHEMERAL });
+            const view = economy.business.getBusinessView(economy.business.getBusinessByOwner(userId).id);
+            const count = view.employees.length;
+            return interaction.reply({
+                content: amount
+                    ? `💵 Salaire fixé à **${money(amount)} / jour** par employé` +
+                      (count ? ` (${money(amount * count)} / jour pour tes ${count} employé(s))` : "") +
+                      ".\nIl est versé chaque jour à minuit depuis le coffre, puis le revenu passif. " +
+                      "S'il n'y a pas assez d'argent, les employés les plus récents ne sont pas payés."
+                    : "💵 Salaire supprimé : tes employés ne touchent plus de paye quotidienne.",
+                flags: EPHEMERAL
             });
         }
 

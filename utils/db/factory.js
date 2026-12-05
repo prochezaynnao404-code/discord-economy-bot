@@ -8,6 +8,7 @@ const {
     dailyCap,
     dayKey
 } = require("../factory");
+const { addColumns } = require("./columns");
 
 function migrateFactory(db) {
     db.exec(`
@@ -34,12 +35,16 @@ function migrateFactory(db) {
             PRIMARY KEY (businessId, userId)
         );
     `);
+    // pending : caisses fabriquées à la presse et pas encore payées par une livraison
+    addColumns(db, "factory_workers", { pending: "REAL NOT NULL DEFAULT 0" });
 }
 
-// Usine d'une entreprise : caisses, machines, livraisons et classement des ouvriers
+// Usine d'une entreprise : caisses, machines, livraisons et classement des ouvriers.
+// `users` fournit addMoney (l'instance Economy) : mêmes connexion et transactions.
 class FactoryRepo {
-    constructor(db) {
+    constructor(db, users) {
         this.db = db;
+        this.users = users;
     }
 
     // "owner" | "employee" | null
@@ -118,20 +123,20 @@ class FactoryRepo {
                 .run(made, made, businessId);
             this.db
                 .prepare(
-                    `INSERT INTO factory_workers (businessId, userId, clicks, produced) VALUES (?, ?, ?, ?)
+                    `INSERT INTO factory_workers (businessId, userId, clicks, produced, pending) VALUES (?, ?, ?, ?, ?)
                      ON CONFLICT(businessId, userId) DO UPDATE SET clicks = clicks + excluded.clicks,
-                     produced = produced + excluded.produced`
+                     produced = produced + excluded.produced, pending = pending + excluded.pending`
                 )
-                .run(businessId, userId, clicks, made);
+                .run(businessId, userId, clicks, made, made);
             return made;
         })();
     }
 
-    // "ok" | "none" (pas le patron) | "max" | "crates" (pas assez de caisses)
+    // Patron et employés peuvent acheter. "ok" | "none" (ne travaille pas ici) | "max" | "crates" (pas assez de caisses)
     buyMachine(businessId, userId, type, quantity = 1, now = Date.now()) {
         if (!isMachine(type) || !QUANTITIES.includes(quantity)) throw new Error(`Achat invalide : ${type}`);
         return this.db.transaction(() => {
-            if (this.getRole(businessId, userId) !== "owner") return "none";
+            if (!this.getRole(businessId, userId)) return "none";
             const { machines, crates } = this.getFactory(businessId, now);
             const cost = machineCost(type, machines[type] || 0, quantity);
             if (cost === null) return "max";
@@ -148,22 +153,67 @@ class FactoryRepo {
         })();
     }
 
-    // Livre autant de caisses que le plafond du jour le permet ; l'argent va au coffre de l'entreprise.
-    // Renvoie { crates, value }, ou null si ce n'est pas le patron.
+    // Livre autant de caisses que le plafond du jour le permet. Une part va aux employés (#payWorkers),
+    // le reste au coffre. Renvoie { crates, value, vault, payouts }, ou null si ce n'est pas le patron.
     sellCrates(businessId, userId, now = Date.now()) {
         return this.db.transaction(() => {
             if (this.getRole(businessId, userId) !== "owner") return null;
             const { sale } = this.#settle(businessId, now);
-            if (sale.crates <= 0) return { crates: 0, value: 0 };
+            if (sale.crates <= 0) return { crates: 0, value: 0, vault: 0, payouts: [] };
             this.db
                 .prepare(
                     `UPDATE factories SET crates = crates - ?, soldDay = ?, soldToday = ?, soldTotal = soldTotal + ?
                      WHERE businessId = ?`
                 )
                 .run(sale.crates, dayKey(now), sale.soldToday + sale.value, sale.value, businessId);
-            this.db.prepare("UPDATE businesses SET vault = vault + ? WHERE id = ?").run(sale.value, businessId);
-            return { crates: sale.crates, value: sale.value };
+            const payouts = this.#payWorkers(businessId, sale, now);
+            const vault = sale.value - payouts.reduce((sum, p) => sum + p.amount, 0);
+            this.db.prepare("UPDATE businesses SET vault = vault + ? WHERE id = ?").run(vault, businessId);
+            return { crates: sale.crates, value: sale.value, vault, payouts };
         })();
+    }
+
+    // Part des ouvriers : WORKER_SHARE de la vente, au prorata des caisses fabriquées à la presse depuis la
+    // dernière livraison. Diviseur = max(caisses en attente, caisses livrées) : on ne touche que la part
+    // des caisses livrées qu'on a fabriquée. La part du patron et des anciens employés reste au coffre.
+    #payWorkers(businessId, sale, now) {
+        const workers = this.db
+            .prepare("SELECT userId, pending FROM factory_workers WHERE businessId = ? AND pending > 0")
+            .all(businessId);
+        const totalPending = workers.reduce((sum, w) => sum + w.pending, 0);
+        if (totalPending <= 0) return [];
+        const pool = Math.floor(sale.value * FACTORY.WORKER_SHARE);
+        const divisor = Math.max(totalPending, sale.crates);
+        const payEmployee = this.db.prepare(
+            "UPDATE employees SET factoryEarned = factoryEarned + ? WHERE businessId = ? AND userId = ?"
+        );
+        const log = this.db.prepare(
+            "INSERT INTO pay_log (businessId, userId, kind, amount, at) VALUES (?, ?, 'usine', ?, ?)"
+        );
+        const payouts = [];
+        for (const w of workers) {
+            if (this.getRole(businessId, w.userId) !== "employee") continue;
+            const amount = Math.floor((pool * w.pending) / divisor);
+            if (amount <= 0) continue;
+            this.users.addMoney(w.userId, amount);
+            payEmployee.run(amount, businessId, w.userId);
+            log.run(businessId, w.userId, amount, now);
+            payouts.push({ userId: w.userId, amount });
+        }
+        // Caisses en attente consommées par cette livraison (toutes si on a livré au moins autant)
+        const used = Math.min(1, sale.crates / totalPending);
+        this.db
+            .prepare("UPDATE factory_workers SET pending = pending * ? WHERE businessId = ?")
+            .run(1 - used, businessId);
+        return payouts;
+    }
+
+    // Caisses fabriquées par ce joueur depuis la dernière livraison (base de sa part)
+    pendingCrates(businessId, userId) {
+        const row = this.db
+            .prepare("SELECT pending FROM factory_workers WHERE businessId = ? AND userId = ?")
+            .get(businessId, userId);
+        return row ? row.pending : 0;
     }
 
     // Meilleurs ouvriers (seulement ceux qui font encore partie de l'entreprise)

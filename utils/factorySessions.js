@@ -88,6 +88,7 @@ function factoryView({ economy, businessId, userId, userName }, now = Date.now()
             .digest("hex")
             .slice(0, 10),
         canManage: economy.factory.getRole(businessId, userId) === "owner",
+        myPending: economy.factory.pendingCrates(businessId, userId), // caisses pas encore payées par une livraison
         crates: f.crates,
         produced: f.produced,
         perSecond: f.perSecond,
@@ -125,6 +126,7 @@ function factoryView({ economy, businessId, userId, userName }, now = Date.now()
         })),
         rules: {
             price: FACTORY.CRATE_PRICE,
+            workerShare: FACTORY.WORKER_SHARE,
             clickRate: FACTORY.CLICK_RATE,
             cadenceFull: FACTORY.CADENCE_FULL,
             cadenceDecay: FACTORY.CADENCE_DECAY
@@ -133,7 +135,7 @@ function factoryView({ economy, businessId, userId, userName }, now = Date.now()
 }
 
 const BUY_ERRORS = {
-    none: "Seul le fondateur peut acheter des machines.",
+    none: "Tu ne travailles plus dans cette entreprise.",
     max: "Nombre maximum atteint pour cette machine.",
     crates: "Pas assez de caisses."
 };

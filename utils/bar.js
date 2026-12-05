@@ -87,6 +87,7 @@ const TIME_POTION = {
     emoji: "🧪",
     name: "Potion du temps",
     price: 100_000,
+    item: "potion_temps", // identifiant dans l'inventaire (utils/items.js)
     line: "Une fiole bleutée qui fait tourner les aiguilles à l'envers."
 };
 

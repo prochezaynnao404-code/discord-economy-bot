@@ -28,8 +28,9 @@ function panelEmbed(economy, biz) {
         .setColor(embedColor(biz))
         .setDescription(
             "Toute l'entreprise travaille sur la même presse : **chaque clic fabrique des caisses** 📦.\n" +
-                "Le fondateur achète des machines avec les caisses, ou les livre contre de l'argent " +
-                "versé au coffre de l'entreprise."
+                "Toute l'équipe peut acheter des machines avec les caisses ; le fondateur les livre contre " +
+                `de l'argent : ${Math.round(FACTORY.WORKER_SHARE * 100)} % pour les employés selon leurs caisses, ` +
+                "le reste au coffre de l'entreprise."
         )
         .addFields(
             { name: "📦 Caisses", value: `**${compact(Math.floor(f.crates))}**`, inline: true },
@@ -76,30 +77,28 @@ function fallbackRows(economy, biz, userId) {
             .setStyle(ButtonStyle.Secondary)
     );
     const rows = [new ActionRowBuilder().addComponents(buttons)];
-    if (owner) {
-        rows.push(
-            new ActionRowBuilder().addComponents(
-                new StringSelectMenuBuilder()
-                    .setCustomId("factory:buy")
-                    .setPlaceholder("🏗️ Acheter une machine…")
-                    .addOptions(
-                        Object.entries(MACHINES).map(([type, m]) => {
-                            const n = f.machines[type] || 0;
-                            const cost = machineCost(type, n);
-                            return {
-                                label: `${m.name} × ${n}`,
-                                description:
-                                    cost === null
-                                        ? "Maximum atteint"
-                                        : `${compact(cost)} caisses · +${compact(m.rate || m.click)} / ${m.rate ? "s" : "clic"}`,
-                                emoji: m.emoji,
-                                value: type
-                            };
-                        })
-                    )
-            )
-        );
-    }
+    rows.push(
+        new ActionRowBuilder().addComponents(
+            new StringSelectMenuBuilder()
+                .setCustomId("factory:buy")
+                .setPlaceholder("🏗️ Acheter une machine…")
+                .addOptions(
+                    Object.entries(MACHINES).map(([type, m]) => {
+                        const n = f.machines[type] || 0;
+                        const cost = machineCost(type, n);
+                        return {
+                            label: `${m.name} × ${n}`,
+                            description:
+                                cost === null
+                                    ? "Maximum atteint"
+                                    : `${compact(cost)} caisses · +${compact(m.rate || m.click)} / ${m.rate ? "s" : "clic"}`,
+                            emoji: m.emoji,
+                            value: type
+                        };
+                    })
+                )
+        )
+    );
     return rows;
 }
 
@@ -175,7 +174,11 @@ async function openFactoryPanel(interaction) {
             } else if (i.customId === "factory:sell") {
                 const sold = economy.factory.sellCrates(businessId, userId);
                 notice = sold?.crates
-                    ? `🚚 ${compact(sold.crates)} caisses livrées : **${money(sold.value)}** versés au coffre.`
+                    ? `🚚 ${compact(sold.crates)} caisses livrées pour **${money(sold.value)}** : ` +
+                      `${money(sold.vault)} au coffre` +
+                      (sold.payouts.length
+                          ? `, ${money(sold.value - sold.vault)} partagés entre ${sold.payouts.length} employé(s).`
+                          : ".")
                     : "❌ Aucune caisse à livrer pour l'instant.";
             } else if (i.customId === "factory:buy") {
                 const type = i.values[0];

@@ -610,14 +610,13 @@
                         $("vault"),
                         state.canManage
                             ? `Coffre : ${money(state.vault)}, à encaisser avec /entreprise menu`
-                            : "Le fondateur livre les caisses : l'argent va au coffre de l'entreprise."
+                            : `Le fondateur livre les caisses : ${Math.round(state.rules.workerShare * 100)} % pour les employés ` +
+                                  `selon leurs caisses (toi : ${compact(state.myPending)} en attente), le reste au coffre.`
                     );
                     setText(
                         $("machines-hint"),
-                        (state.canManage ? "" : "Achetées par le fondateur. ") +
-                            "Tous les 25 exemplaires, la machine produit deux fois plus."
+                        "Toute l'équipe peut acheter avec les caisses. Tous les 25 exemplaires, la machine produit deux fois plus."
                     );
-                    $("quantities").hidden = !state.canManage;
 
                     for (const m of state.machines) {
                         const parts = machineCard(m);
@@ -686,7 +685,7 @@
                     for (const m of state.machines) {
                         const { card } = machineCards.get(m.type);
                         const cost = m.costs[quantity];
-                        const ready = state.canManage && cost !== null && crates >= cost;
+                        const ready = cost !== null && crates >= cost;
                         card.classList.toggle("ready", ready);
                         // Pas « disabled » : le bouton garderait mal le focus au clavier entre deux achats
                         card.setAttribute("aria-disabled", String(!ready));
@@ -764,7 +763,12 @@
                         if (!data) toast("📡 Le bot ne répond pas. Vérifie l'état à la reconnexion.");
                         else if (data.error) toast(`❌ ${data.error}`);
                         else if (data.sold) {
-                            toast(`🚚 ${count(data.sold.crates)} caisse(s) : ${money(data.sold.value)} au coffre !`);
+                            toast(
+                                `🚚 ${count(data.sold.crates)} caisse(s) : ${money(data.sold.vault)} au coffre` +
+                                    (data.sold.payouts.length
+                                        ? `, ${money(data.sold.value - data.sold.vault)} pour les ouvriers !`
+                                        : " !")
+                            );
                         }
                     });
                     acting = false;
@@ -831,7 +835,7 @@
                 setInterval(renderLive, 100);
                 setInterval(() => {
                     if (queued || expired) return;
-                    // Sans clic, l'état est relu toutes les 4 s (collègues, achats du fondateur…)
+                    // Sans clic, l'état est relu toutes les 4 s (collègues, achats de l'équipe…)
                     if (state && pending.clicks) enqueue(sendClicks);
                     else if (!document.hidden && performance.now() - receivedAt > 4000) enqueue(() => request());
                 }, 1000);

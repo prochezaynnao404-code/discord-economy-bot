@@ -53,7 +53,7 @@ function menuEmbed(economy, userId) {
                 `\n\n${TIME_POTION.emoji} **${TIME_POTION.name}** — ${money(TIME_POTION.price)}\n` +
                 `└ Remet à zéro l'attente de ${Object.values(POTION_TARGETS)
                     .map((t) => `\`${t.label}\``)
-                    .join(", ")} · avec \`/bar potion\`\n└ _${TIME_POTION.line}_`
+                    .join(", ")} · \`/bar potion\` ou à emporter avec \`/bar emporter\`\n└ _${TIME_POTION.line}_`
         )
         .addFields(
             { name: "👛 Portefeuille", value: money(wallet), inline: true },
@@ -164,6 +164,13 @@ module.exports = {
                         )
                 )
         )
+        .addSubcommand((s) =>
+            s
+                .setName("emporter")
+                .setDescription(
+                    `${TIME_POTION.emoji} Acheter une potion du temps pour plus tard (inventaire, revendable)`
+                )
+        )
         .addSubcommand((s) => s.setName("classement").setDescription("Les meilleurs clients du bar")),
 
     async execute(interaction) {
@@ -190,7 +197,7 @@ module.exports = {
             const result = economy.bar.drinkTimePotion(buyer.id, key);
             if (result.status === "ready") {
                 return interaction.reply({
-                    content: `✅ \`${target.label}\` est déjà disponible : garde ton argent.`,
+                    content: `✅ \`${target.label}\` est déjà disponible : garde ta potion (ou ton argent).`,
                     flags: EPHEMERAL
                 });
             }
@@ -202,9 +209,27 @@ module.exports = {
             }
             return interaction.reply({
                 content:
-                    `${TIME_POTION.emoji} ${buyer} boit une **${TIME_POTION.name}**. _${TIME_POTION.line}_\n` +
+                    `${TIME_POTION.emoji} ${buyer} boit une **${TIME_POTION.name}**` +
+                    (result.fromInventory ? " de son inventaire" : "") +
+                    `. _${TIME_POTION.line}_\n` +
                     `⏳ ${duration(result.saved)} d'attente effacée : \`${target.label}\` est disponible !`,
                 allowedMentions: NO_PINGS
+            });
+        }
+
+        if (sub === "emporter") {
+            if (economy.bar.buyTimePotion(buyer.id) !== "ok") {
+                return interaction.reply({
+                    content: `❌ Il te faut ${money(TIME_POTION.price)} en poche.`,
+                    flags: EPHEMERAL
+                });
+            }
+            const count = economy.itemCount(buyer.id, TIME_POTION.item);
+            return interaction.reply({
+                content:
+                    `${TIME_POTION.emoji} **${TIME_POTION.name}** rangée dans ton inventaire (${count} en tout).\n` +
+                    "Bois-la plus tard avec `/bar potion` (elle est prise en priorité) ou revends-la avec `/marche vendre`.",
+                flags: EPHEMERAL
             });
         }
 

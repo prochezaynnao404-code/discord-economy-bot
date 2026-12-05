@@ -2,8 +2,10 @@
 ==================================================
 USINE (jeu de clics de l'entreprise)
 - Patron et employés actionnent la même presse : chaque clic fabrique des caisses
-- Les caisses achètent des machines (production automatique) ou sont livrées
-  contre de l'argent, versé au coffre de l'entreprise
+- Les caisses achètent des machines (production automatique, patron ou employés)
+  ou sont livrées par le patron contre de l'argent, versé au coffre de l'entreprise
+- Part des ouvriers : 25 % de chaque livraison va aux employés, selon les caisses
+  qu'ils ont fabriquées à la presse depuis la livraison précédente
 - Cadence : cliquer sans s'arrêter monte jusqu'à ×2
 - Équipe : +10 % par collègue actif au même moment
 - Le plafond de livraison par jour protège l'économie ; il monte avec le niveau
@@ -13,6 +15,7 @@ Ce fichier ne contient que les règles : la base est dans utils/db/factory.js.
 
 const FACTORY = {
     CRATE_PRICE: 5, // $ par caisse livrée
+    WORKER_SHARE: 0.25, // part de chaque livraison versée aux employés (le reste va au coffre)
     DAILY_BASE: 50_000, // $ de livraisons par jour au niveau 1
     DAILY_PER_LEVEL: 25_000,
     LEVEL_BASE: 1_000, // caisses fabriquées au total pour le niveau 2

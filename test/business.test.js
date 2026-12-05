@@ -134,3 +134,55 @@ test("suppression par le propriétaire : employés, robots et stats partent avec
     // Le patron peut en recréer une
     assert.strictEqual(eco.business.createBusiness("boss", "Corp 2", 1000, now), "ok");
 });
+
+test("salaire : fixé par le patron, payé depuis le coffre puis le passif, les plus récents d'abord privés", () => {
+    const t0 = 1_000_000;
+    const { eco, biz } = setup(t0);
+    assert.strictEqual(eco.business.setSalary("boss", BUSINESS.SALARY_MAX + 1), "invalid");
+    assert.strictEqual(eco.business.setSalary("personne", 100), "none");
+    assert.deepStrictEqual(eco.business.runPayroll(t0), []); // pas de salaire : rien
+    assert.strictEqual(eco.business.setSalary("boss", 10_000), "ok");
+
+    eco.business.hire(biz.id, "ancien", t0);
+    eco.business.hire(biz.id, "nouveau", t0 + 1);
+    eco.business.hire(biz.id, "dernier", t0 + 2);
+    eco.business.recordEmployeeWork("ancien", 8_000, t0); // coffre : 8 000
+    // 1 h plus tard : passif ≈ 11 500 ; total ≈ 19 500 → un seul salaire complet... puis le 2e ? non
+    const now = t0 + HOUR;
+    const passive = eco.business.getBusinessView(biz.id, now).passive;
+    const [r] = eco.business.runPayroll(now);
+    const payable = Math.floor((8_000 + passive) / 10_000);
+    assert.deepStrictEqual(r.paid, ["ancien", "nouveau", "dernier"].slice(0, payable));
+    assert.deepStrictEqual(r.unpaid, ["ancien", "nouveau", "dernier"].slice(payable));
+    assert.strictEqual(eco.getUser("ancien").money, 10_000);
+    assert.strictEqual(eco.business.getEmployment("ancien").salaryEarned, 10_000);
+    // L'argent a été pris dans le coffre d'abord, puis dans le passif
+    const view = eco.business.getBusinessView(biz.id, now);
+    assert.strictEqual(view.biz.vault, 0);
+    assert.strictEqual(view.passive, 8_000 + passive - payable * 10_000);
+});
+
+test("historique de paye : salaires, usine et primes enregistrés, vieux éléments effacés", () => {
+    const t0 = 10 * 24 * HOUR;
+    const { eco, biz } = setup(t0);
+    eco.business.hire(biz.id, "w", t0);
+    eco.business.setSalary("boss", 1000);
+    eco.business.recordEmployeeWork("w", 5000, t0);
+    eco.business.logPay(biz.id, "w", "usine", 42, t0 - 31 * 24 * HOUR); // trop vieux
+    eco.business.runPayroll(t0 + 1);
+    eco.business.logPay(biz.id, "w", "usine", 300, t0 + 2);
+
+    const history = eco.business.payHistory("w", t0 - 40 * 24 * HOUR);
+    assert.deepStrictEqual(
+        history.map((h) => [h.kind, h.amount, h.businessName]),
+        [
+            ["usine", 300, "Corp"],
+            ["salaire", 1000, "Corp"]
+        ]
+    );
+    const totals = eco.business.businessPayTotals(biz.id, t0);
+    assert.deepStrictEqual(totals.map((t) => [t.userId, t.kind, t.total]).sort(), [
+        ["w", "salaire", 1000],
+        ["w", "usine", 300]
+    ]);
+});

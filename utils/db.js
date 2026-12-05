@@ -10,6 +10,9 @@ const { BarRepo, migrateBar } = require("./db/bar");
 const { AdventRepo, migrateAdvent } = require("./db/advent");
 const { HeistRepo } = require("./db/heist");
 const { TaxRepo, migrateTax } = require("./db/tax");
+const { MarketRepo, migrateMarket } = require("./db/market");
+const { LoanRepo, migrateLoans } = require("./db/loans");
+const { ChessRepo, migrateChess } = require("./db/chess");
 
 // Colonnes de la table users : ajoutées automatiquement si elles manquent
 const USER_COLUMNS = {
@@ -93,6 +96,9 @@ function migrate(db) {
     migrateBar(db);
     migrateAdvent(db);
     migrateTax(db);
+    migrateMarket(db);
+    migrateLoans(db);
+    migrateChess(db);
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS inventory (
@@ -141,12 +147,15 @@ class Economy {
         this.db.pragma("foreign_keys = ON");
         migrate(this.db);
         this.business = new BusinessRepo(this.db, this);
-        this.factory = new FactoryRepo(this.db);
+        this.factory = new FactoryRepo(this.db, this);
         this.drawing = new DrawingRepo(this.db, this);
         this.bar = new BarRepo(this.db, this);
         this.advent = new AdventRepo(this.db, this);
         this.heist = new HeistRepo(this.db, this);
         this.tax = new TaxRepo(this.db);
+        this.market = new MarketRepo(this.db, this);
+        this.loans = new LoanRepo(this.db, this);
+        this.chess = new ChessRepo(this.db);
     }
 
     // ---------- Utilisateurs ----------
@@ -424,6 +433,40 @@ class Economy {
         return this.db
             .prepare("SELECT item, amount FROM inventory WHERE userId = ? AND amount > 0 ORDER BY item")
             .all(userId);
+    }
+
+    itemCount(userId, item) {
+        const row = this.db.prepare("SELECT amount FROM inventory WHERE userId = ? AND item = ?").get(userId, item);
+        return row ? row.amount : 0;
+    }
+
+    addItem(userId, item, amount = 1) {
+        this.db
+            .prepare(
+                `INSERT INTO inventory (userId, item, amount) VALUES (?, ?, ?)
+                 ON CONFLICT(userId, item) DO UPDATE SET amount = amount + excluded.amount`
+            )
+            .run(userId, item, amount);
+    }
+
+    // Retire l'objet seulement si le joueur en a assez (atomique)
+    takeItem(userId, item, amount = 1) {
+        const result = this.db
+            .prepare("UPDATE inventory SET amount = amount - ? WHERE userId = ? AND item = ? AND amount >= ?")
+            .run(amount, userId, item, amount);
+        return result.changes === 1;
+    }
+
+    // Retire un titre (vente sur le marché) ; il est déséquipé s'il était porté
+    removeTitle(userId, titleId) {
+        return this.db.transaction(() => {
+            const result = this.db
+                .prepare("DELETE FROM user_titles WHERE userId = ? AND titleId = ?")
+                .run(userId, titleId);
+            if (result.changes !== 1) return false;
+            this.db.prepare("UPDATE users SET title = NULL WHERE userId = ? AND title = ?").run(userId, titleId);
+            return true;
+        })();
     }
 
     // ---------- Mini-jeux ----------

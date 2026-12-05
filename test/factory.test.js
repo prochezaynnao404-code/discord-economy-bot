@@ -79,12 +79,13 @@ test("clics : réservés aux membres, partagés et classés", () => {
     );
 });
 
-test("machines : réservées au patron, production automatique limitée à 12 h", () => {
+test("machines : achetées par le patron ou les employés, production automatique limitée à 12 h", () => {
     const { eco, id, boss, worker } = setup();
     assert.strictEqual(eco.factory.buyMachine(id, boss, "bras", 1, T0), "crates");
     eco.factory.produce(id, boss, 2000, 1, T0);
-    assert.strictEqual(eco.factory.buyMachine(id, worker, "bras", 1, T0), "none");
-    assert.strictEqual(eco.factory.buyMachine(id, boss, "bras", 1, T0), "ok");
+    assert.strictEqual(eco.factory.buyMachine(id, "inconnu", "bras", 1, T0), "none");
+    assert.strictEqual(eco.factory.buyMachine(id, worker, "bras", 1, T0), "ok");
+    assert.strictEqual(eco.factory.buyMachine(id, boss, "bras", 1, T0), "crates"); // la 2e coûte plus cher
     assert.throws(() => eco.factory.buyMachine(id, boss, "toString", 1, T0));
     assert.throws(() => eco.factory.buyMachine(id, boss, "bras", -1, T0));
 
@@ -107,8 +108,13 @@ test("livraison : plafond par jour, argent au coffre, réservée au patron", () 
     const { eco, id, boss, worker } = setup();
     eco.factory.produce(id, boss, 900, 1, T0);
     assert.strictEqual(eco.factory.sellCrates(id, worker, T0), null);
-    assert.deepStrictEqual(eco.factory.sellCrates(id, boss, T0), { crates: 900, value: 4500 });
-    assert.deepStrictEqual(eco.factory.sellCrates(id, boss, T0), { crates: 0, value: 0 });
+    assert.deepStrictEqual(eco.factory.sellCrates(id, boss, T0), {
+        crates: 900,
+        value: 4500,
+        vault: 4500, // seul le patron a cliqué : tout va au coffre
+        payouts: []
+    });
+    assert.deepStrictEqual(eco.factory.sellCrates(id, boss, T0), { crates: 0, value: 0, vault: 0, payouts: [] });
     assert.strictEqual(eco.business.getBusiness(id).vault, 4500);
 
     eco.factory.produce(id, boss, 1_000_000, 1, T0);
@@ -167,7 +173,7 @@ test("liens : réutilisés, coupés au licenciement, actions vérifiées", () =>
         assert.strictEqual(submitAction(bossLink.token, body, T0).status, "invalid", JSON.stringify(body));
     }
     const buy = { type: "buy", machine: "chariot", quantity: 1 };
-    assert.strictEqual(submitAction(workerLink.token, buy, T0).status, "refused");
+    assert.strictEqual(submitAction(workerLink.token, buy, T0).status, "ok"); // les employés achètent aussi
     assert.strictEqual(submitAction(workerLink.token, { type: "sell" }, T0).status, "refused");
     assert.strictEqual(submitAction(bossLink.token, buy, T0).status, "ok");
     assert.ok(factoryView(bossLink, T0).canManage);
@@ -263,7 +269,7 @@ test("panneau Discord : un seul bouton avec la page web, commandes complètes sa
 
     delete process.env.PUBLIC_URL;
     const ids = ({ rows }) => rows.flat().map((c) => c.custom_id);
-    assert.deepStrictEqual(ids(await open(worker)), ["factory:produce", "factory:refresh"]);
+    assert.deepStrictEqual(ids(await open(worker)), ["factory:produce", "factory:refresh", "factory:buy"]);
     const panel = await open(boss);
     assert.deepStrictEqual(ids(panel), ["factory:produce", "factory:sell", "factory:refresh", "factory:buy"]);
 
@@ -275,8 +281,53 @@ test("panneau Discord : un seul bouton avec la page web, commandes complètes sa
     for (let i = 0; i < 6; i++) assert.match(await press("factory:produce"), /caisses !/);
     assert.match(await press("factory:buy", ["chariot"]), /Chariot/);
     assert.match(await press("factory:buy", ["orbite"]), /Pas assez de caisses/);
-    assert.match(await press("factory:sell"), /versés au coffre/);
+    assert.match(await press("factory:sell"), /90 \$ au coffre/);
     eco.business.deleteBusiness(boss);
     assert.strictEqual(eco.factory.getFactory(id), null);
     assert.match(await press("factory:produce"), /ne travailles plus/);
+});
+
+test("livraison : 25 % aux employés selon leurs caisses, le reste au coffre", () => {
+    const { eco, id, boss, worker } = setup();
+    eco.factory.produce(id, boss, 1000, 1, T0); // 1000 caisses du patron
+    eco.factory.produce(id, worker, 3000, 1, T0); // 3000 caisses de l'employé
+    const before = eco.getUser(worker).money;
+    const sold = eco.factory.sellCrates(id, boss, T0);
+    assert.strictEqual(sold.crates, 4000);
+    assert.strictEqual(sold.value, 4000 * FACTORY.CRATE_PRICE);
+    const pool = Math.floor(sold.value * FACTORY.WORKER_SHARE);
+    // L'employé a fait 3/4 des caisses : 3/4 de la part ; celle du patron reste au coffre
+    assert.deepStrictEqual(sold.payouts, [{ userId: worker, amount: (pool * 3) / 4 }]);
+    assert.strictEqual(eco.getUser(worker).money, before + (pool * 3) / 4);
+    assert.strictEqual(sold.vault, sold.value - (pool * 3) / 4);
+    assert.strictEqual(eco.business.getBusiness(id).vault, sold.vault);
+    assert.strictEqual(eco.business.getEmployment(worker).factoryEarned, (pool * 3) / 4);
+    assert.strictEqual(eco.factory.pendingCrates(id, worker), 0);
+
+    // Caisses des machines : pas de part pour un employé qui n'a presque rien fait
+    eco.factory.produce(id, worker, 10, 1, T0);
+    const s2 = eco.factory.sellCrates(id, boss, T0 + 1);
+    assert.ok(
+        s2.payouts.length === 0 || s2.payouts[0].amount <= Math.floor(10 * FACTORY.CRATE_PRICE * FACTORY.WORKER_SHARE)
+    );
+
+    // Un employé parti ne touche rien
+    eco.factory.produce(id, worker, 100, 1, T0);
+    eco.business.removeEmployee(worker, id, T0);
+    eco.factory.produce(id, boss, 100, 1, T0);
+    assert.deepStrictEqual(eco.factory.sellCrates(id, boss, T0 + 2).payouts, []);
+});
+
+test("livraison plafonnée : les caisses non livrées restent en attente", () => {
+    const { eco, id, boss, worker } = setup();
+    const cap = eco.factory.getFactory(id, T0).sale.cap / FACTORY.CRATE_PRICE;
+    // On remplit l'usine au-delà du plafond du jour
+    const raw = eco.factory.produce(id, worker, 1, 1, T0);
+    eco.db.prepare("UPDATE factories SET crates = ? WHERE businessId = ?").run(cap * 2, id);
+    eco.db.prepare("UPDATE factory_workers SET pending = ? WHERE businessId = ?").run(cap * 2, id);
+    assert.strictEqual(raw, 1);
+    const sold = eco.factory.sellCrates(id, boss, T0);
+    assert.strictEqual(sold.crates, cap);
+    assert.strictEqual(sold.payouts[0].amount, Math.floor(sold.value * FACTORY.WORKER_SHARE));
+    assert.strictEqual(eco.factory.pendingCrates(id, worker), cap);
 });

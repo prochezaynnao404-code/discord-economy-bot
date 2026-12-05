@@ -103,3 +103,17 @@ test("potion du temps : efface l'attente, payée seulement si besoin", () => {
     assert.strictEqual(poor.bar.drinkTimePotion("p", "rob", t0 + 1).status, "money");
     assert.throws(() => eco.bar.drinkTimePotion("a", "money", t0));
 });
+
+test("potion du temps à emporter : rangée dans l'inventaire, bue en priorité", () => {
+    const eco = fresh();
+    const t0 = 100 * 60 * MIN;
+    assert.strictEqual(eco.bar.buyTimePotion("a"), "ok");
+    assert.strictEqual(eco.itemCount("a", TIME_POTION.item), 1);
+    eco.tryCooldown("a", "lastWork", POTION_TARGETS.work.cooldown, t0);
+    const money = eco.getUser("a").money;
+    const r = eco.bar.drinkTimePotion("a", "work", t0 + MIN);
+    assert.strictEqual(r.fromInventory, true);
+    assert.strictEqual(eco.getUser("a").money, money); // rien payé
+    assert.strictEqual(eco.itemCount("a", TIME_POTION.item), 0);
+    assert.strictEqual(new Economy(":memory:").bar.buyTimePotion("pauvre"), "money");
+});

@@ -21,6 +21,7 @@ const {
 const { webView, webPlay } = require("../utils/games/chessWeb");
 const { openChessSession, expireChessSession, webChessEnabled } = require("../utils/chessSessions");
 const { EPHEMERAL } = require("../utils/helpers");
+const { ELO, rankLabel, signed } = require("../utils/elo");
 
 const DEPTH = { facile: 1, normal: 2, difficile: 3 };
 
@@ -75,8 +76,30 @@ function checkEnd(state) {
     state.turn = chess.turn() === "w" ? state.whiteIndex : 1 - state.whiteIndex;
 }
 
+// Met à jour l'Elo à la fin d'une partie ; renvoie le texte des variations (ou null si non classée)
+function recordElo(economy, state, players, { vsBot, level }) {
+    if (!state.result || state.result.abandoned) return null;
+    if (state.chess.history().length < ELO.MIN_PLIES) return "_Partie trop courte : non classée._";
+    const scoreOf = (i) => (state.result.winner === null ? 0.5 : state.result.winner === i ? 1 : 0);
+    let changes;
+    if (vsBot) {
+        const i = players.findIndex((p) => !p.isBot);
+        changes = [economy.chess.recordBotGame(players[i].id, level, scoreOf(i))];
+    } else {
+        changes = economy.chess.recordDuel(players[0].id, players[1].id, scoreOf(0));
+    }
+    return changes
+        .map((c) => {
+            const name = players.find((p) => p.id === c.userId).name;
+            const promoted = rankLabel(c.after) !== rankLabel(c.before) ? ` → ${rankLabel(c.after)}` : "";
+            return `📈 **${name}** : ${c.before} → **${c.after}** (${signed(c.delta)})${promoted}`;
+        })
+        .join("\n");
+}
+
 module.exports = {
     boardRows, // exporté pour les tests
+    recordElo,
     data: new SlashCommandBuilder()
         .setName("echecs")
         .setDescription("Jouer aux échecs contre un joueur ou contre le bot")
@@ -115,6 +138,12 @@ module.exports = {
             whiteIndex = humanWhite ? 0 : 1;
         }
 
+        // Elo au début de la partie (affiché à côté des noms)
+        const economy = interaction.client.economy;
+        const ratings = new Map(
+            players.filter((p) => !p.isBot).map((p) => [p.id, economy.chess.getRating(p.id).rating])
+        );
+
         // Vue de l'échiquier : celle du joueur humain contre le bot, sinon celle des blancs
         const flip = vsBot && whiteIndex === 1;
         const chess = new Chess();
@@ -146,11 +175,13 @@ module.exports = {
                 .join(" ");
             const botTurn = vsBot && players[s.turn].isBot;
 
-            let description = `⬜ **${white.name}** vs ⬛ **${black.name}**`;
-            if (vsBot) description += ` (bot ${level})`;
+            const elo = (p) => (p.isBot ? ELO.BOTS[level] : ratings.get(p.id));
+            let description = `⬜ **${white.name}** (${elo(white)}) vs ⬛ **${black.name}** (${elo(black)})`;
+            if (vsBot) description += ` · bot ${level}`;
             if (lastMoves) description += `\n\n📜 ${lastMoves}`;
             if (s.result) {
                 description += `\n\n${resultText(s, players)}`;
+                if (s.eloText) description += `\n${s.eloText}`;
             } else {
                 description += `\n\n👉 Au tour de ${players[s.turn].mention} (${s.chess.turn() === "w" ? "blancs" : "noirs"})`;
                 if (s.chess.inCheck()) description += " — **échec !**";
@@ -232,7 +263,10 @@ module.exports = {
                             webView(state, index, players, {
                                 vsBot,
                                 level: vsBot ? level : null,
-                                resultText: resultText(state, players).replace(/\*\*/g, "")
+                                resultText: [resultText(state, players), state.eloText]
+                                    .filter(Boolean)
+                                    .join(" · ")
+                                    .replace(/\*\*/g, "")
                             }),
                         play: (body) => {
                             if (!game) return { error: "La partie démarre…" };
@@ -327,9 +361,12 @@ module.exports = {
                 checkEnd(s);
                 resetTurn(s.chess, s.ui, played);
             },
-            onEnd: (s) => {
+            onEnd: async (s) => {
+                recordResult(economy, "echecs", { players, vsBot, state: s });
+                s.eloText = recordElo(economy, s, players, { vsBot, level });
+                // Le message final a déjà été affiché : on le complète avec les variations d'Elo
+                if (s.eloText) await message.edit({ attachments: [], ...render(s) }).catch(() => {});
                 for (const session of webSessions.values()) expireChessSession(session);
-                return recordResult(interaction.client.economy, "echecs", { players, vsBot, state: s });
             }
         });
     }
