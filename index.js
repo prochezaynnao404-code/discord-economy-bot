@@ -12,6 +12,7 @@ const { startAntiNuke } = require("./security/antiNuke");
 const { startWealthTax } = require("./utils/tax");
 const { startEmployeeOfMonth, startPayroll } = require("./utils/business");
 const { startLoanCollector } = require("./utils/loans");
+const { startWelcome } = require("./utils/welcome");
 const { applyBonus } = require("./utils/levels");
 const { announceLevelUp } = require("./utils/levelRender");
 const { setBrand } = require("./utils/theme");
@@ -122,6 +123,12 @@ startPayroll(client, economy);
 // =========================
 
 startLoanCollector(client, economy);
+
+// =========================
+// ARRIVÉES ET DÉPARTS (messages, image, rôle automatique)
+// =========================
+
+startWelcome(client, economy);
 
 // =========================
 // TEMPS VOCAL (une seule source de vérité)

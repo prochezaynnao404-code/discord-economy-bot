@@ -225,4 +225,4 @@ async function announceLevelUp({ economy, guild, user, level, previous, fallback
     });
 }
 
-module.exports = { levelUpCard, rankCard, announceLevelUp };
+module.exports = { levelUpCard, rankCard, announceLevelUp, drawAvatar, background, fit };
