@@ -11,10 +11,28 @@ const { EPHEMERAL } = require("./helpers");
 // ---------- Mise commune ----------
 
 // Retire la mise (atomique). Renvoie false et répond au joueur si impossible.
-async function placeBet(interaction, bet) {
-    if (interaction.client.economy.takeMoney(interaction.user.id, bet)) return true;
-    await interaction.reply({ content: "❌ Pas assez d'argent en poche.", flags: EPHEMERAL });
-    return false;
+// Prélève la mise. defer : répond tout de suite « en cours » à Discord (le joueur a ensuite le temps
+// de voir l'animation). Si Discord refuse la réponse (interaction expirée), la mise est rendue.
+async function placeBet(interaction, bet, { defer = false } = {}) {
+    const economy = interaction.client.economy;
+    if (!economy.takeMoney(interaction.user.id, bet)) {
+        await interaction.reply({ content: "❌ Pas assez d'argent en poche.", flags: EPHEMERAL });
+        return false;
+    }
+    if (defer) {
+        try {
+            await interaction.deferReply();
+        } catch (err) {
+            refundBet(interaction, bet);
+            throw err;
+        }
+    }
+    return true;
+}
+
+// Rend la mise quand la partie n'a pas pu commencer (première réponse refusée par Discord)
+function refundBet(interaction, bet) {
+    interaction.client.economy.addMoney(interaction.user.id, bet);
 }
 
 // Paie le joueur et fait avancer la quête casino
@@ -204,6 +222,7 @@ function planRace(random = Math.random) {
 
 module.exports = {
     placeBet,
+    refundBet,
     settle,
     sleep,
     animate,

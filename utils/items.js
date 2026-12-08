@@ -11,6 +11,22 @@ const ITEMS = {
         emoji: "🧪",
         name: "Potion du temps",
         description: "Remet à zéro l'attente d'une commande : /bar potion"
+    },
+    // Matériaux lâchés par les boss de serveur (améliorations : /boss combattre)
+    boss_fer: {
+        emoji: "🔩",
+        name: "Ferraille de boss",
+        description: "Matériau commun pour améliorer ton équipement de boss"
+    },
+    boss_cristal: {
+        emoji: "💎",
+        name: "Cristal de boss",
+        description: "Matériau rare pour les améliorations de boss (niveau 5 et plus)"
+    },
+    boss_ame: {
+        emoji: "👻",
+        name: "Âme de boss",
+        description: "Matériau légendaire : podium et coup fatal (améliorations niveau 15 et plus)"
     }
 };
 

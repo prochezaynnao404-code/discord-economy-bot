@@ -245,6 +245,51 @@ const TITLES = [
         goal: 100,
         value: (c) => c.gameWins
     },
+    {
+        id: "opportuniste",
+        name: "Opportuniste",
+        rarity: "rare",
+        category: "activite",
+        hint: "Gagner 25 événements aléatoires",
+        goal: 25,
+        value: (c) => c.eventWins
+    },
+    {
+        id: "coup_de_grace",
+        name: "Coup de grâce",
+        rarity: "rare",
+        category: "jeux",
+        hint: "Porter le coup fatal à un boss de serveur",
+        goal: 1,
+        value: (c) => c.bossKills
+    },
+    {
+        id: "fleau_des_boss",
+        name: "Fléau des boss",
+        rarity: "epique",
+        category: "jeux",
+        hint: "Infliger 250 000 dégâts aux boss au total",
+        goal: 250_000,
+        value: (c) => c.bossDamage
+    },
+    {
+        id: "vainqueur_tournoi",
+        name: "Vainqueur de tournoi",
+        rarity: "rare",
+        category: "jeux",
+        hint: "Gagner un tournoi (/tournoi)",
+        goal: 1,
+        value: (c) => c.tournamentWins
+    },
+    {
+        id: "legende_tournois",
+        name: "Légende des tournois",
+        rarity: "legendaire",
+        category: "jeux",
+        hint: "Gagner 10 tournois",
+        goal: 10,
+        value: (c) => c.tournamentWins
+    },
 
     // Crime (braquages en équipe)
     {
@@ -427,6 +472,10 @@ function titleContext(economy, userId) {
         drinks: user.drinks,
         drinksOffered: user.drinksOffered,
         gameWins: games.reduce((sum, g) => sum + g.wins, 0),
+        tournamentWins: economy.tournaments.winsOf(userId),
+        eventWins: user.eventWins,
+        bossDamage: user.bossDamage,
+        bossKills: user.bossKills,
         heists: user.heists,
         heistsWon: user.heistsWon,
         heistLoot: user.heistLoot,

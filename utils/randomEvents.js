@@ -1,0 +1,395 @@
+const {
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
+    ComponentType,
+    Events,
+    PermissionFlagsBits
+} = require("discord.js");
+
+const { EmbedBuilder } = require("./theme");
+const { EPHEMERAL, money, pick, randInt } = require("./helpers");
+const { syncTitles, newTitlesText } = require("./titles");
+const { normalize, scramble } = require("./work"); // mêmes règles que les mini-jeux de /work
+
+/*
+==================================================
+ÉVÉNEMENTS ALÉATOIRES
+- Activés par serveur avec /evenements salon
+- Un événement toutes les 45 à 120 min environ, seulement si le
+  serveur est actif (au moins 2 personnes ont parlé récemment)
+- Types :
+  🚚 Camion de billets : le premier qui clique ramasse tout
+  🌧️ Pluie de billets : tous ceux qui cliquent gagnent un peu
+  🔤 Anagramme : le premier qui retrouve le mot
+  🧮 Calcul mental : le premier qui donne le résultat
+  🗝️ Coffre mystère : le premier qui l'ouvre (gros lot… ou piège)
+==================================================
+*/
+
+const CONFIG = {
+    DELAY_MIN: 45 * 60 * 1000,
+    DELAY_MAX: 120 * 60 * 1000,
+    ACTIVITY_WINDOW: 20 * 60 * 1000,
+    ACTIVITY_USERS: 2,
+    DURATION: 60 * 1000,
+    RAIN_DURATION: 45 * 1000,
+    RAIN_MAX: 25,
+    REWARDS: {
+        camion: [8_000, 25_000],
+        pluie: [1_500, 4_000],
+        anagramme: [10_000, 20_000],
+        calcul: [8_000, 18_000],
+        coffre: [10_000, 40_000],
+        jackpot: [60_000, 120_000],
+        piege: [3_000, 10_000]
+    }
+};
+
+const TYPES = {
+    camion: "🚚 Camion de billets",
+    pluie: "🌧️ Pluie de billets",
+    anagramme: "🔤 Anagramme",
+    calcul: "🧮 Calcul mental",
+    coffre: "🗝️ Coffre mystère"
+};
+
+const WORDS = [
+    "banque",
+    "casino",
+    "fortune",
+    "tresor",
+    "monnaie",
+    "billet",
+    "lingot",
+    "salaire",
+    "braquage",
+    "coffre",
+    "economie",
+    "richesse",
+    "jackpot",
+    "roulette",
+    "entreprise",
+    "marche",
+    "impots",
+    "voleur",
+    "diamant",
+    "chocolat",
+    "vacances",
+    "aventure",
+    "pirate",
+    "dragon",
+    "chateau",
+    "musique",
+    "planete",
+    "galaxie",
+    "fromage",
+    "baguette",
+    "croissant",
+    "montagne",
+    "riviere",
+    "papillon",
+    "elephant",
+    "girafe",
+    "tortue",
+    "requin",
+    "pingouin",
+    "trophee"
+];
+
+/*
+---------- Fonctions pures (testées) ----------
+*/
+
+// { text, answer }
+function makeCalc(rng = Math.random) {
+    const r = (min, max) => Math.floor(rng() * (max - min + 1)) + min;
+    const kind = r(0, 2);
+    if (kind === 0) {
+        const a = r(12, 99);
+        const b = r(12, 99);
+        const c = r(2, 20);
+        return { text: `${a} + ${b} - ${c}`, answer: a + b - c };
+    }
+    if (kind === 1) {
+        const a = r(6, 19);
+        const b = r(3, 12);
+        const c = r(1, 40);
+        return { text: `${a} × ${b} + ${c}`, answer: a * b + c };
+    }
+    const b = r(3, 12);
+    const q = r(4, 15);
+    const c = r(2, 9);
+    return { text: `${b * q} ÷ ${b} × ${c}`, answer: q * c };
+}
+
+// roll dans [0, 1[ : 10 % piège, 15 % jackpot, sinon gain normal
+function chestOutcome(roll) {
+    if (roll < 0.1) return "piege";
+    if (roll < 0.25) return "jackpot";
+    return "coffre";
+}
+
+const nextDelay = (rng = Math.random) => Math.round(CONFIG.DELAY_MIN + rng() * (CONFIG.DELAY_MAX - CONFIG.DELAY_MIN));
+
+// activity : [{ userId, at }] ; actif si assez de personnes différentes ont parlé récemment
+function isActive(activity, now = Date.now()) {
+    const recent = new Set(activity.filter((a) => now - a.at <= CONFIG.ACTIVITY_WINDOW).map((a) => a.userId));
+    return recent.size >= CONFIG.ACTIVITY_USERS;
+}
+
+/*
+---------- Réglages ----------
+*/
+
+const channelKey = (guildId) => `events.channel.${guildId}`;
+const getEventChannel = (economy, guildId) => economy.getSetting(channelKey(guildId)) || null;
+const setEventChannel = (economy, guildId, channelId) => economy.setSetting(channelKey(guildId), channelId || "");
+
+function canPost(channel) {
+    if (!channel?.isTextBased?.() || !channel.guild) return false;
+    const perms = channel.permissionsFor(channel.guild.members.me);
+    return Boolean(
+        perms?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])
+    );
+}
+
+/*
+---------- Déroulement ----------
+*/
+
+const running = new Set(); // guildIds avec un événement en cours
+
+function embed(title, description, color = "Gold") {
+    return new EmbedBuilder().setTitle(title).setDescription(description).setColor(color);
+}
+
+function reward(economy, userId, amount) {
+    const applied = economy.rewardEvent(userId, amount);
+    return { applied, titles: newTitlesText(syncTitles(economy, userId)) };
+}
+
+// Le premier qui clique gagne
+async function firstClick(channel, { title, text, label, emoji, onWin }) {
+    const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("event_claim").setLabel(label).setEmoji(emoji).setStyle(ButtonStyle.Success)
+    );
+    const message = await channel.send({ embeds: [embed(title, text)], components: [row] });
+    const click = await message
+        .awaitMessageComponent({ componentType: ComponentType.Button, time: CONFIG.DURATION })
+        .catch(() => null);
+    if (!click) {
+        await message
+            .edit({ embeds: [embed(title, `${text}\n\n⌛ Personne n'a été assez rapide…`, "Grey")], components: [] })
+            .catch(() => {});
+        return;
+    }
+    const result = onWin(click.user);
+    await click.update({ embeds: [embed(title, `${text}\n\n${result}`, "Green")], components: [] }).catch(() => {});
+}
+
+// Le premier qui écrit la bonne réponse gagne
+async function firstAnswer(economy, channel, { title, text, answer, prize }) {
+    const message = await channel.send({
+        embeds: [embed(title, `${text}\n\n_Réponds dans ce salon, tu as ${CONFIG.DURATION / 1000} s !_`)]
+    });
+    const expected = normalize(answer);
+    const collected = await channel
+        .awaitMessages({
+            filter: (m) => !m.author.bot && normalize(m.content) === expected,
+            max: 1,
+            time: CONFIG.DURATION
+        })
+        .catch(() => null);
+    const winnerMsg = collected?.first();
+    if (!winnerMsg) {
+        await message
+            .edit({ embeds: [embed(title, `${text}\n\n⌛ Temps écoulé ! La réponse était **${answer}**.`, "Grey")] })
+            .catch(() => {});
+        return;
+    }
+    const { titles } = reward(economy, winnerMsg.author.id, prize);
+    await message
+        .edit({
+            embeds: [
+                embed(
+                    title,
+                    `${text}\n\n🏆 ${winnerMsg.author} a trouvé **${answer}** et gagne **${money(prize)}** !`,
+                    "Green"
+                )
+            ]
+        })
+        .catch(() => {});
+    await winnerMsg.react("🏆").catch(() => {});
+    if (titles) {
+        await channel
+            .send({ content: `${winnerMsg.author} ${titles}`, allowedMentions: { parse: [] } })
+            .catch(() => {});
+    }
+}
+
+async function runCamion(economy, channel) {
+    const prize = randInt(...CONFIG.REWARDS.camion);
+    await firstClick(channel, {
+        title: TYPES.camion,
+        text: `Un camion de transport de fonds s'est renversé ! **${money(prize)}** traînent par terre…\nLe premier qui clique ramasse tout.`,
+        label: "Ramasser",
+        emoji: "💰",
+        onWin(user) {
+            const { titles } = reward(economy, user.id, prize);
+            return `🏆 ${user} ramasse **${money(prize)}** !${titles ? `\n${titles}` : ""}`;
+        }
+    });
+}
+
+async function runCoffre(economy, channel) {
+    await firstClick(channel, {
+        title: TYPES.coffre,
+        text: "Un coffre mystérieux vient d'apparaître… Gros lot ou piège ? Le premier qui l'ouvre le saura.",
+        label: "Ouvrir",
+        emoji: "🗝️",
+        onWin(user) {
+            const outcome = chestOutcome(Math.random());
+            const amount = randInt(...CONFIG.REWARDS[outcome]);
+            const { applied, titles } = reward(economy, user.id, outcome === "piege" ? -amount : amount);
+            const suffix = titles ? `\n${titles}` : "";
+            if (outcome === "piege") return `💥 C'était un piège ! ${user} perd **${money(-applied)}**.${suffix}`;
+            if (outcome === "jackpot") return `💎 **JACKPOT !** ${user} trouve **${money(applied)}** !${suffix}`;
+            return `🏆 ${user} trouve **${money(applied)}** dans le coffre !${suffix}`;
+        }
+    });
+}
+
+async function runPluie(economy, channel) {
+    const title = TYPES.pluie;
+    const text = `Il pleut des billets ! Clique pour en attraper (${CONFIG.RAIN_DURATION / 1000} s, ${CONFIG.RAIN_MAX} places).`;
+    const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("event_rain").setLabel("Attraper").setEmoji("💸").setStyle(ButtonStyle.Success)
+    );
+    const message = await channel.send({ embeds: [embed(title, text)], components: [row] });
+    const gains = new Map();
+    const collector = message.createMessageComponentCollector({
+        componentType: ComponentType.Button,
+        time: CONFIG.RAIN_DURATION
+    });
+    const ended = new Promise((resolve) => collector.once("end", resolve));
+    collector.on("collect", async (click) => {
+        if (gains.has(click.user.id)) {
+            return click.reply({ content: "❌ Tu as déjà attrapé ta part !", flags: EPHEMERAL }).catch(() => {});
+        }
+        if (gains.size >= CONFIG.RAIN_MAX) {
+            return click.reply({ content: "❌ Trop tard, il n'y a plus rien !", flags: EPHEMERAL }).catch(() => {});
+        }
+        const amount = randInt(...CONFIG.REWARDS.pluie);
+        gains.set(click.user.id, amount);
+        const { titles } = reward(economy, click.user.id, amount);
+        await click
+            .reply({ content: `💸 Tu attrapes **${money(amount)}** !${titles ? `\n${titles}` : ""}`, flags: EPHEMERAL })
+            .catch(() => {});
+        if (gains.size >= CONFIG.RAIN_MAX) collector.stop("full");
+    });
+    await ended;
+    const lines = [...gains].sort((a, b) => b[1] - a[1]).map(([id, amount]) => `• <@${id}> : ${money(amount)}`);
+    await message
+        .edit({
+            embeds: [
+                embed(
+                    title,
+                    lines.length
+                        ? `🌤️ La pluie est finie ! ${lines.length} chanceux :\n${lines.join("\n")}`
+                        : "🌤️ La pluie est finie… et personne n'a rien attrapé.",
+                    lines.length ? "Green" : "Grey"
+                )
+            ],
+            components: [],
+            allowedMentions: { parse: [] }
+        })
+        .catch(() => {});
+}
+
+async function runAnagramme(economy, channel) {
+    const word = pick(WORDS);
+    await firstAnswer(economy, channel, {
+        title: TYPES.anagramme,
+        text: `Remets les lettres dans l'ordre : **${scramble(word).toUpperCase().split("").join(" ")}**`,
+        answer: word,
+        prize: randInt(...CONFIG.REWARDS.anagramme)
+    });
+}
+
+async function runCalcul(economy, channel) {
+    const calc = makeCalc();
+    await firstAnswer(economy, channel, {
+        title: TYPES.calcul,
+        text: `Combien font **${calc.text}** ?`,
+        answer: String(calc.answer),
+        prize: randInt(...CONFIG.REWARDS.calcul)
+    });
+}
+
+const RUNNERS = { camion: runCamion, pluie: runPluie, anagramme: runAnagramme, calcul: runCalcul, coffre: runCoffre };
+
+// Lance un événement (type au hasard si non précisé). false si un événement tourne déjà sur ce serveur
+async function launchEvent(economy, channel, type = pick(Object.keys(RUNNERS))) {
+    const guildId = channel.guild.id;
+    if (running.has(guildId)) return false;
+    running.add(guildId);
+    try {
+        await RUNNERS[type](economy, channel);
+    } finally {
+        running.delete(guildId);
+    }
+    return true;
+}
+
+/*
+---------- Planification ----------
+*/
+
+function startRandomEvents(client, economy) {
+    const activity = new Map(); // guildId -> [{ userId, at }]
+    const nextAt = new Map(); // guildId -> timestamp du prochain événement
+
+    client.on(Events.MessageCreate, (message) => {
+        if (message.author.bot || !message.guild) return;
+        const now = Date.now();
+        const list = (activity.get(message.guild.id) || []).filter((a) => now - a.at <= CONFIG.ACTIVITY_WINDOW);
+        list.push({ userId: message.author.id, at: now });
+        activity.set(message.guild.id, list.slice(-50));
+    });
+
+    const tick = () => {
+        const now = Date.now();
+        for (const guild of client.guilds.cache.values()) {
+            const channelId = getEventChannel(economy, guild.id);
+            if (!channelId) continue;
+            if (!nextAt.has(guild.id)) nextAt.set(guild.id, now + nextDelay());
+            if (now < nextAt.get(guild.id) || running.has(guild.id)) continue;
+            if (!isActive(activity.get(guild.id) || [], now)) continue; // on attend que ça bouge
+
+            nextAt.set(guild.id, now + nextDelay());
+            const channel = guild.channels.cache.get(channelId);
+            if (!canPost(channel)) continue;
+            launchEvent(economy, channel).catch((err) => console.error("❌ Événement aléatoire :", err));
+        }
+    };
+
+    setInterval(tick, 60 * 1000).unref();
+}
+
+module.exports = {
+    CONFIG,
+    TYPES,
+    WORDS,
+    normalize,
+    scramble,
+    makeCalc,
+    chestOutcome,
+    nextDelay,
+    isActive,
+    getEventChannel,
+    setEventChannel,
+    canPost,
+    launchEvent,
+    startRandomEvents
+};

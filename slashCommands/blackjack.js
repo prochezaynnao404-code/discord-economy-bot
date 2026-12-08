@@ -5,7 +5,7 @@ const { ECONOMY } = require("../config");
 const { EPHEMERAL, money } = require("../utils/helpers");
 const { createDeck, handValue, isBlackjack } = require("../utils/cards");
 const c = require("../utils/casino");
-const render = require("../utils/casinoRender");
+const render = require("../utils/casinoRenderAsync");
 
 const IDLE_TIMEOUT = 2 * 60 * 1000;
 const SWAP_MARGIN = 900; // temps laissé au GIF pour se charger avant d'afficher l'image fixe
@@ -99,7 +99,8 @@ module.exports = {
         const economy = interaction.client.economy;
         const userId = interaction.user.id;
         const bet = interaction.options.getInteger("mise");
-        if (!(await c.placeBet(interaction, bet))) return;
+        // Réponse « en cours » immédiate : la distribution animée peut prendre un moment à préparer
+        if (!(await c.placeBet(interaction, bet, { defer: true }))) return;
 
         const deck = createDeck();
         const game = { deck, bet, player: [deck.pop(), deck.pop()], dealer: [deck.pop(), deck.pop()] };
@@ -122,13 +123,12 @@ module.exports = {
                 ? { text: "ÉGALITÉ", color: "#546e7a" }
                 : { text: `BLACKJACK +${money(payout - bet)}`, color: "#f9a825" };
 
-            await interaction.deferReply();
             await c.animate((p) => interaction.editReply(p), {
                 embed: new EmbedBuilder()
                     .setTitle("🃏 Blackjack")
                     .setColor("Blue")
                     .setDescription(`💰 Mise : **${money(bet)}**`),
-                gif: render.dealAnimation(game, firstDeal, labels(game, true), { hideHole: false }),
+                gif: await render.dealAnimation(game, firstDeal, labels(game, true), { hideHole: false }),
                 finalEmbed: new EmbedBuilder()
                     .setTitle("🃏 Blackjack")
                     .setColor("Gold")
@@ -157,12 +157,10 @@ module.exports = {
             }, deal.duration + SWAP_MARGIN);
 
         // ----- Distribution animée -----
-        let deal = render.dealAnimation(game, firstDeal, labels(game, false), { hideHole: true });
-        const response = await interaction.reply({
-            ...payload(game, { image: deal, components: buttons(game, canDouble()) }),
-            withResponse: true
-        });
-        const message = response.resource.message;
+        let deal = await render.dealAnimation(game, firstDeal, labels(game, false), { hideHole: true });
+        const message = await interaction.editReply(
+            payload(game, { image: deal, components: buttons(game, canDouble()) })
+        );
         swapToStill(version);
 
         // Fin de partie : le croupier révèle sa carte et tire, avec animation
@@ -180,7 +178,7 @@ module.exports = {
             if (order.length === 0) {
                 return edit(payload(game, { image: final, text: end.text, color: end.color }));
             }
-            const gif = render.dealAnimation(game, order, labels(game, true), { hideHole: false });
+            const gif = await render.dealAnimation(game, order, labels(game, true), { hideHole: false });
             await edit(payload(game, { image: gif, text: "🃏 Le croupier révèle sa carte…" }));
             await c.sleep(gif.duration + SWAP_MARGIN);
             await interaction.editReply(payload(game, { image: final, text: end.text, color: end.color }));
@@ -217,18 +215,22 @@ module.exports = {
 
                 if (finished) {
                     collector.stop("done");
-                    return showEnd((p) => button.update(p), { playerDrew });
+                    // Accusé de réception immédiat : l'animation du croupier se prépare ensuite
+                    await button.deferUpdate();
+                    return showEnd((p) => button.editReply(p), { playerDrew });
                 }
 
                 // Carte tirée : petite animation puis image fixe
                 version++;
-                deal = render.dealAnimation(
+                // Accusé de réception immédiat (3 s max), l'animation est prête juste après
+                await button.deferUpdate();
+                deal = await render.dealAnimation(
                     game,
                     [{ hand: "player", index: game.player.length - 1 }],
                     labels(game, false),
                     { hideHole: true }
                 );
-                await button.update(payload(game, { image: deal, components: buttons(game, canDouble()) }));
+                await button.editReply(payload(game, { image: deal, components: buttons(game, canDouble()) }));
                 swapToStill(version);
             } catch (err) {
                 console.error("❌ Erreur blackjack :", err);

@@ -4,7 +4,7 @@ const { EmbedBuilder } = require("../utils/theme");
 const { ECONOMY } = require("../config");
 const { EPHEMERAL, money } = require("../utils/helpers");
 const c = require("../utils/casino");
-const render = require("../utils/casinoRender");
+const render = require("../utils/casinoRenderAsync");
 const { setupMatch, unlockPlayers } = require("../utils/games/session");
 
 const FACES = { pile: "🪙 Pile", face: "👑 Face" };
@@ -84,7 +84,7 @@ module.exports = {
             const won = match.vsBot ? winner?.id === me.id : true;
 
             // ----- Animation : la pièce est lancée, puis l'image du résultat -----
-            const gif = render.coinAnimation(result);
+            const gif = await render.coinAnimation(result);
             const message = await match.respond({
                 content: "",
                 embeds: [

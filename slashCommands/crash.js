@@ -74,10 +74,16 @@ module.exports = {
         const crash = c.crashPoint();
         let finished = false;
 
-        const response = await interaction.reply({
-            ...render({ bet, multiplier: 1, state: "running" }),
-            withResponse: true
-        });
+        let response;
+        try {
+            response = await interaction.reply({
+                ...render({ bet, multiplier: 1, state: "running" }),
+                withResponse: true
+            });
+        } catch (err) {
+            c.refundBet(interaction, bet); // la partie n'a pas pu commencer
+            throw err;
+        }
         const message = response.resource.message;
         const start = Date.now();
 

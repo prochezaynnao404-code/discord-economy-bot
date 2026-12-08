@@ -4,7 +4,7 @@ const { EmbedBuilder } = require("../utils/theme");
 const { ECONOMY } = require("../config");
 const { money } = require("../utils/helpers");
 const c = require("../utils/casino");
-const render = require("../utils/casinoRender");
+const render = require("../utils/casinoRenderAsync");
 
 const format = (m) => `x${String(m).replace(".", ",")}`;
 const COUNTS = c.WHEEL_SEGMENTS.reduce((acc, m) => acc.set(m, (acc.get(m) || 0) + 1), new Map());
@@ -30,8 +30,7 @@ module.exports = {
         const economy = interaction.client.economy;
         const userId = interaction.user.id;
         const bet = interaction.options.getInteger("mise");
-        if (!(await c.placeBet(interaction, bet))) return;
-        await interaction.deferReply();
+        if (!(await c.placeBet(interaction, bet, { defer: true }))) return;
 
         const final = c.spinWheel();
         const multiplier = c.WHEEL_SEGMENTS[final];
@@ -52,7 +51,7 @@ module.exports = {
                 .setTitle("🎡 Roue de la fortune")
                 .setColor("Blurple")
                 .setDescription(`${info}\n\n🌀 La roue tourne…`),
-            gif: render.wheelAnimation(c.WHEEL_SEGMENTS, final),
+            gif: await render.wheelAnimation(c.WHEEL_SEGMENTS, final),
             finalEmbed: new EmbedBuilder()
                 .setTitle("🎡 Roue de la fortune")
                 .setColor(color)

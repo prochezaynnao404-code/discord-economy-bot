@@ -71,6 +71,33 @@ const DRINKS = {
         ivresse: 2,
         line: "Vieilli 18 ans en fût de chêne."
     },
+    energisante: {
+        emoji: "⚡",
+        name: "Boisson énergisante",
+        price: 3_000,
+        effects: { degats: 0.25 },
+        duration: 60 * MIN,
+        ivresse: 0,
+        line: "Des ailes pour frapper le boss. Sans alcool."
+    },
+    rhum: {
+        emoji: "🏴‍☠️",
+        name: "Rhum du pirate",
+        price: 12_000,
+        effects: { degats: 0.5 },
+        duration: 60 * MIN,
+        ivresse: 2,
+        line: "Ça donne du courage… et ça fait tanguer."
+    },
+    hydromel: {
+        emoji: "🍯",
+        name: "Hydromel du Viking",
+        price: 50_000,
+        effects: { degats: 1 },
+        duration: 120 * MIN,
+        ivresse: 3,
+        line: "La boisson des guerriers : dégâts doublés."
+    },
     champagne: {
         emoji: "🍾",
         name: "Champagne",
@@ -99,7 +126,7 @@ const POTION_TARGETS = {
     braquage: { label: "/braquage", emoji: "🏦", column: "lastHeist", cooldown: HEIST.COOLDOWN }
 };
 
-const EFFECT_LABELS = { gains: "💰 Gains", xp: "✨ XP" };
+const EFFECT_LABELS = { gains: "💰 Gains", xp: "✨ XP", degats: "⚔️ Dégâts (boss)" };
 
 const IVRESSE = {
     DECAY: 30 * MIN, // -1 point toutes les 30 minutes

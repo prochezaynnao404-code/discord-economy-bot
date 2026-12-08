@@ -13,6 +13,8 @@ const { TaxRepo, migrateTax } = require("./db/tax");
 const { MarketRepo, migrateMarket } = require("./db/market");
 const { LoanRepo, migrateLoans } = require("./db/loans");
 const { ChessRepo, migrateChess } = require("./db/chess");
+const { TournamentRepo, migrateTournaments } = require("./db/tournament");
+const { BossRepo, migrateBoss } = require("./db/boss");
 
 // Colonnes de la table users : ajoutées automatiquement si elles manquent
 const USER_COLUMNS = {
@@ -48,7 +50,10 @@ const USER_COLUMNS = {
     drawBest: "INTEGER NOT NULL DEFAULT 0",
     lastDrawReward: "INTEGER NOT NULL DEFAULT 0",
     workShifts: "INTEGER NOT NULL DEFAULT 0",
-    workEarned: "INTEGER NOT NULL DEFAULT 0"
+    workEarned: "INTEGER NOT NULL DEFAULT 0",
+    eventWins: "INTEGER NOT NULL DEFAULT 0",
+    bossDamage: "INTEGER NOT NULL DEFAULT 0",
+    bossKills: "INTEGER NOT NULL DEFAULT 0"
 };
 
 const COOLDOWN_COLUMNS = new Set(["lastDaily", "lastRob", "lastWork", "lastDrawReward"]);
@@ -99,6 +104,8 @@ function migrate(db) {
     migrateMarket(db);
     migrateLoans(db);
     migrateChess(db);
+    migrateTournaments(db);
+    migrateBoss(db);
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS inventory (
@@ -156,6 +163,8 @@ class Economy {
         this.market = new MarketRepo(this.db, this);
         this.loans = new LoanRepo(this.db, this);
         this.chess = new ChessRepo(this.db);
+        this.tournaments = new TournamentRepo(this.db, this);
+        this.boss = new BossRepo(this.db, this);
     }
 
     // ---------- Utilisateurs ----------
@@ -352,6 +361,20 @@ class Economy {
             )
             .run(reward, userId);
         return result.changes === 1;
+    }
+
+    // ---------- Événements aléatoires ----------
+
+    // Verse le gain (négatif = piège, sans passer sous 0) et compte la victoire ; renvoie le montant appliqué
+    rewardEvent(userId, amount) {
+        return this.db.transaction(() => {
+            this.ensureUser(userId);
+            let applied = amount;
+            if (amount >= 0) this.addMoney(userId, amount);
+            else applied = -this.takeUpTo(userId, -amount);
+            this.db.prepare("UPDATE users SET eventWins = eventWins + 1 WHERE userId = ?").run(userId);
+            return applied;
+        })();
     }
 
     // ---------- Activité ----------

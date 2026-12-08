@@ -13,12 +13,17 @@ const { startWealthTax } = require("./utils/tax");
 const { startEmployeeOfMonth, startPayroll } = require("./utils/business");
 const { startLoanCollector } = require("./utils/loans");
 const { startWelcome } = require("./utils/welcome");
+const { startRandomEvents } = require("./utils/randomEvents");
+const { startTournaments } = require("./utils/tournament");
+const { startBoss } = require("./utils/boss");
 const { applyBonus } = require("./utils/levels");
 const { announceLevelUp } = require("./utils/levelRender");
 const { setBrand } = require("./utils/theme");
 const { mountDrawRoutes } = require("./web/drawRoutes");
 const { mountChessRoutes } = require("./web/chessRoutes");
 const { mountFactoryRoutes } = require("./web/factoryRoutes");
+const { mountBossRoutes } = require("./web/bossRoutes");
+const { syncCommandsOnStartup } = require("./utils/deployCommands");
 
 const ECO = config.ECONOMY;
 
@@ -36,6 +41,8 @@ mountDrawRoutes(app);
 mountChessRoutes(app);
 // Usine des entreprises (/usine/<lien>), ouverte depuis /entreprise usine
 mountFactoryRoutes(app);
+// Arène du boss de serveur (/arene/<lien>), ouverte depuis /boss combattre
+mountBossRoutes(app);
 // PORT (Render…) ou SERVER_PORT (panels Pterodactyl : port ouvert sur internet).
 // Certains hébergeurs mettent 0 quand aucun port n'est attribué : on l'ignore.
 const ASSIGNED_PORT = [process.env.PORT, process.env.SERVER_PORT].map(Number).find((p) => Number.isInteger(p) && p > 0);
@@ -131,6 +138,24 @@ startLoanCollector(client, economy);
 startWelcome(client, economy);
 
 // =========================
+// ÉVÉNEMENTS ALÉATOIRES (camion de billets, coffre mystère…)
+// =========================
+
+startRandomEvents(client, economy);
+
+// =========================
+// TOURNOIS (boutons d'inscription + résultats des parties)
+// =========================
+
+startTournaments(client, economy);
+
+// =========================
+// BOSS DE SERVEUR (bouton Frapper + fuite au bout de 24 h)
+// =========================
+
+startBoss(client, economy);
+
+// =========================
 // TEMPS VOCAL (une seule source de vérité)
 // =========================
 
@@ -214,6 +239,11 @@ setInterval(() => {
 
 client.once(Events.ClientReady, () => {
     console.log(`✅ Connecté : ${client.user.tag}`);
+
+    // Nouvelles commandes (ex. /boss) : enregistrées auprès de Discord sans avoir à lancer « npm run deploy »
+    syncCommandsOnStartup(client, economy).catch((err) =>
+        console.error("❌ Enregistrement des commandes slash :", err.message)
+    );
     setBrand(client.user); // signature du bot en pied de page des embeds
 
     // Reprendre le comptage des membres déjà en vocal au démarrage

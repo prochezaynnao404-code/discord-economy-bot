@@ -4,7 +4,7 @@ const { EmbedBuilder } = require("../utils/theme");
 const { ECONOMY } = require("../config");
 const { money, randInt } = require("../utils/helpers");
 const c = require("../utils/casino");
-const render = require("../utils/casinoRender");
+const render = require("../utils/casinoRenderAsync");
 
 // Roulette européenne : 0 = vert, numéros rouges officiels
 const RED_NUMBERS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
@@ -45,8 +45,7 @@ module.exports = {
         const userId = interaction.user.id;
         const color = interaction.options.getString("couleur");
         const bet = interaction.options.getInteger("mise");
-        if (!(await c.placeBet(interaction, bet))) return;
-        await interaction.deferReply();
+        if (!(await c.placeBet(interaction, bet, { defer: true }))) return;
 
         const number = randInt(0, 36);
         const result = colorOf(number);
@@ -60,7 +59,7 @@ module.exports = {
                 .setTitle("🎡 Roulette")
                 .setColor("DarkGreen")
                 .setDescription(`${info}\n\n🌀 Rien ne va plus…`),
-            gif: render.rouletteAnimation(number),
+            gif: await render.rouletteAnimation(number),
             finalEmbed: new EmbedBuilder()
                 .setTitle("🎡 Roulette")
                 .setColor(won ? "Green" : "Red")

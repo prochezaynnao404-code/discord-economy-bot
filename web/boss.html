@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="fr">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="robots" content="noindex" />
+        <meta name="referrer" content="no-referrer" />
+        <meta name="theme-color" content="#1e1f24" />
+        <title>Arène</title>
+        <style>
+            :root {
+                --bg: #1e1f24;
+                --panel: #2a2b31;
+                --panel-2: #33343b;
+                --text: #f4efe6;
+                --muted: #a3acbd;
+                --accent: #f2545b;
+                --ok: #43b581;
+                --warn: #f7c948;
+                --err: #ff7377;
+                --stamina: #43c59e;
+                --radius: 14px;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            [hidden] {
+                display: none !important;
+            }
+            body {
+                margin: 0;
+                background: var(--bg);
+                color: var(--text);
+                font:
+                    15px/1.4 system-ui,
+                    -apple-system,
+                    "Segoe UI",
+                    Roboto,
+                    sans-serif;
+                -webkit-tap-highlight-color: transparent;
+            }
+            main {
+                max-width: 860px;
+                margin: 0 auto;
+                padding: 12px 12px 32px;
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+            header,
+            .row {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px 12px;
+            }
+            h1 {
+                font-size: 19px;
+                margin: 0;
+                overflow-wrap: anywhere;
+            }
+            h2 {
+                font-size: 16px;
+                margin: 0;
+            }
+            .sub {
+                color: var(--muted);
+                font-size: 13px;
+                overflow-wrap: anywhere;
+            }
+            .status {
+                flex: none;
+                font-size: 12px;
+                font-weight: 600;
+                padding: 5px 10px;
+                border-radius: 999px;
+                background: var(--panel);
+                color: var(--muted);
+            }
+            .status.ok {
+                color: var(--ok);
+            }
+            .status.err {
+                color: var(--err);
+            }
+            .panel {
+                background: var(--panel);
+                border-radius: var(--radius);
+                padding: 14px;
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+            }
+            button {
+                font: inherit;
+                color: var(--text);
+                background: var(--panel-2);
+                border: 0;
+                border-radius: 10px;
+                cursor: pointer;
+            }
+            button:focus-visible {
+                outline: 3px solid var(--warn);
+                outline-offset: 2px;
+            }
+            button:disabled {
+                cursor: default;
+            }
+
+            /* ---------- Arène ---------- */
+            .arena {
+                position: relative;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                width: 100%;
+                height: 320px;
+                overflow: hidden;
+                border-radius: var(--radius);
+                background:
+                    radial-gradient(circle at 50% 60%, rgba(242, 84, 91, 0.35), transparent 60%),
+                    repeating-linear-gradient(90deg, transparent 0 78px, rgba(255, 255, 255, 0.04) 78px 80px), #191a20;
+                touch-action: manipulation;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            .arena:disabled {
+                filter: grayscale(0.8);
+            }
+            .boss {
+                font-size: clamp(110px, 30vw, 170px);
+                line-height: 1;
+                filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.6));
+                transition: transform 0.12s ease-out;
+                pointer-events: none;
+            }
+            .arena.hit .boss {
+                transform: scale(0.9) rotate(-4deg);
+                filter: drop-shadow(0 0 22px rgba(255, 80, 80, 0.9)) brightness(1.4);
+                transition-duration: 0.03s;
+            }
+            .arena.crit .boss {
+                transform: scale(0.82) rotate(6deg);
+            }
+            .float {
+                position: absolute;
+                font-weight: 800;
+                font-size: 22px;
+                color: #fff;
+                text-shadow:
+                    0 2px 0 #000,
+                    0 0 8px rgba(0, 0, 0, 0.8);
+                pointer-events: none;
+                animation: rise 0.9s ease-out forwards;
+            }
+            .float.crit {
+                color: var(--warn);
+                font-size: 30px;
+            }
+            .float.loot {
+                color: #9fe3ff;
+                font-size: 20px;
+            }
+            .float.miss {
+                color: var(--muted);
+            }
+            @keyframes rise {
+                to {
+                    transform: translateY(-90px) scale(1.15);
+                    opacity: 0;
+                }
+            }
+            .hint {
+                position: absolute;
+                bottom: 10px;
+                left: 0;
+                right: 0;
+                text-align: center;
+                color: var(--muted);
+                font-size: 13px;
+                pointer-events: none;
+            }
+
+            /* ---------- Barres ---------- */
+            .bar {
+                height: 16px;
+                border-radius: 999px;
+                background: #14161d;
+                overflow: hidden;
+            }
+            .bar span {
+                display: block;
+                height: 100%;
+                transform-origin: left;
+                transition: transform 0.2s ease-out;
+            }
+            #hp-fill {
+                background: linear-gradient(90deg, #c23b44, #f2545b);
+            }
+            #st-fill {
+                background: linear-gradient(90deg, #2fa37a, var(--stamina));
+            }
+            .big {
+                font-size: clamp(22px, 6vw, 30px);
+                font-weight: 800;
+                font-variant-numeric: tabular-nums;
+            }
+            .chips {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            .chip {
+                background: var(--panel-2);
+                border-radius: 999px;
+                padding: 5px 11px;
+                font-size: 14px;
+                font-variant-numeric: tabular-nums;
+            }
+
+            /* ---------- Améliorations ---------- */
+            .upgrades {
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+                gap: 10px;
+            }
+            .upgrade {
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 3px;
+                padding: 12px;
+                text-align: left;
+                border: 2px solid transparent;
+            }
+            .upgrade.ready {
+                border-color: var(--ok);
+            }
+            .upgrade:not(.ready) {
+                opacity: 0.75;
+            }
+            .upgrade .title {
+                font-weight: 700;
+            }
+            .upgrade .cost {
+                font-size: 13px;
+                font-weight: 600;
+            }
+            .lack {
+                color: var(--err);
+            }
+
+            /* ---------- Classement ---------- */
+            ol {
+                margin: 0;
+                padding-left: 22px;
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+            li {
+                display: flex;
+                justify-content: space-between;
+                gap: 10px;
+            }
+            li.you {
+                color: var(--warn);
+                font-weight: 700;
+            }
+
+            .toast {
+                position: fixed;
+                left: 50%;
+                bottom: 18px;
+                transform: translateX(-50%);
+                max-width: calc(100% - 24px);
+                background: #111217;
+                border: 1px solid #3a3c45;
+                padding: 10px 14px;
+                border-radius: 12px;
+                z-index: 10;
+            }
+            .overlay {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background: rgba(0, 0, 0, 0.75);
+                padding: 20px;
+                text-align: center;
+                z-index: 20;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .boss,
+                .bar span {
+                    transition: none;
+                }
+                .float {
+                    animation-duration: 0.01s;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main id="main">
+            <header>
+                <div>
+                    <h1 id="name">⚔️ Arène</h1>
+                    <div class="sub" id="intro">Chargement…</div>
+                </div>
+                <span class="status" id="status">Connexion…</span>
+            </header>
+
+            <section class="panel">
+                <button class="arena" id="arena" type="button" aria-label="Frapper le boss">
+                    <span class="boss" id="boss-emoji" aria-hidden="true">⚔️</span>
+                    <span class="hint" id="hint">Clique ou tape sur le boss pour le frapper</span>
+                </button>
+                <div class="row">
+                    <strong>❤️ <span id="hp-text">…</span></strong>
+                    <span class="sub" id="time-left"></span>
+                </div>
+                <div class="bar"><span id="hp-fill"></span></div>
+                <div class="row">
+                    <span class="sub" id="my-damage"></span>
+                    <span class="sub" id="reward"></span>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="row">
+                    <h2>💪 Endurance</h2>
+                    <span class="big" id="st-text">…</span>
+                </div>
+                <div class="bar"><span id="st-fill"></span></div>
+                <div class="sub" id="st-regen"></div>
+                <div class="chips" id="stats"></div>
+            </section>
+
+            <section class="panel">
+                <div class="row">
+                    <h2>🛠️ Améliorations</h2>
+                    <div class="chips" id="resources"></div>
+                </div>
+                <div class="sub">
+                    Payées avec de l'argent et les matériaux lâchés par les boss. Elles sont gardées pour les prochains
+                    boss.
+                </div>
+                <div class="upgrades" id="upgrades"></div>
+            </section>
+
+            <section class="panel" id="board-panel">
+                <h2>🏆 Classement des dégâts</h2>
+                <ol id="board"></ol>
+            </section>
+        </main>
+
+        <div class="toast" id="toast" role="status" hidden></div>
+        <div class="overlay" id="overlay" hidden>
+            <div>
+                <h2>⌛ Lien expiré</h2>
+                <p class="sub">Relance <strong>/boss combattre</strong> sur Discord pour obtenir un nouveau lien.</p>
+            </div>
+        </div>
+
+        <script>
+            (() => {
+                "use strict";
+                const token = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
+                const api = "/api/arene/" + encodeURIComponent(token);
+                const $ = (id) => document.getElementById(id);
+                const arena = $("arena");
+
+                let state = null; // dernier état reçu du bot
+                let receivedAt = 0;
+                let expired = false;
+                let pending = 0; // clics pas encore envoyés
+                let inFlight = 0; // clics en cours d'envoi
+                let estDamage = 0; // dégâts estimés pas encore confirmés
+                let tokens = 0; // copie locale de la limite de clics du bot
+                let tokensAt = performance.now();
+
+                const nf = new Intl.NumberFormat("fr-FR");
+                const fmt = (n) => nf.format(Math.floor(n));
+                const money = (n) => fmt(n) + " $";
+
+                function setText(el, value) {
+                    if (el.textContent !== value) el.textContent = value;
+                }
+                function fill(id, ratio) {
+                    $(id).style.transform = "scaleX(" + Math.max(0, Math.min(1, ratio)) + ")";
+                }
+                function setStatus(text, kind) {
+                    setText($("status"), text);
+                    $("status").className = "status " + kind;
+                }
+                let toastTimer = null;
+                function toast(text) {
+                    $("toast").textContent = text;
+                    $("toast").hidden = false;
+                    clearTimeout(toastTimer);
+                    toastTimer = setTimeout(() => ($("toast").hidden = true), 3500);
+                }
+                function expire() {
+                    expired = true;
+                    setStatus("Terminé", "err");
+                    $("main").inert = true;
+                    $("overlay").hidden = false;
+                }
+                function duration(ms) {
+                    const min = Math.ceil(ms / 60000);
+                    const h = Math.floor(min / 60);
+                    return h ? h + " h " + String(min % 60).padStart(2, "0") : min + " min";
+                }
+
+                // ---------- Estimations locales (recalées à chaque réponse) ----------
+                const elapsed = () => performance.now() - receivedAt;
+
+                function staminaNow() {
+                    const s = state.stamina;
+                    let value = s.value;
+                    if (s.nextIn !== null) {
+                        const gained = Math.floor((elapsed() + (s.regen - s.nextIn)) / s.regen);
+                        value = Math.min(s.max, value + Math.max(0, gained));
+                    }
+                    return Math.max(0, value - pending - inFlight);
+                }
+                function nextRegenIn() {
+                    const s = state.stamina;
+                    if (s.nextIn === null) return null;
+                    const t = s.nextIn - elapsed();
+                    return ((t % s.regen) + s.regen) % s.regen;
+                }
+                function refillTokens() {
+                    const now = performance.now();
+                    tokens = Math.min(state.rules.burst, tokens + ((now - tokensAt) / 1000) * state.rules.clickRate);
+                    tokensAt = now;
+                }
+
+                // ---------- Effets ----------
+                function floatText(text, kind, x, y) {
+                    const el = document.createElement("span");
+                    el.className = "float " + (kind || "");
+                    el.textContent = text;
+                    const rect = arena.getBoundingClientRect();
+                    const px = x === undefined ? rect.width / 2 + (Math.random() - 0.5) * 120 : x - rect.left;
+                    const py = y === undefined ? rect.height / 2 + (Math.random() - 0.5) * 60 : y - rect.top;
+                    el.style.left = px - 20 + "px";
+                    el.style.top = py - 20 + "px";
+                    arena.append(el);
+                    setTimeout(() => el.remove(), 950);
+                }
+                let hitTimer = null;
+                function flash(crit) {
+                    arena.classList.add("hit");
+                    arena.classList.toggle("crit", Boolean(crit));
+                    clearTimeout(hitTimer);
+                    hitTimer = setTimeout(() => arena.classList.remove("hit", "crit"), 90);
+                }
+
+                // ---------- Affichage ----------
+                const upgradeCards = new Map();
+
+                function upgradeCard(u) {
+                    if (upgradeCards.has(u.key)) return upgradeCards.get(u.key);
+                    const card = document.createElement("button");
+                    card.type = "button";
+                    card.className = "upgrade";
+                    const parts = { card };
+                    for (const key of ["title", "current", "next", "cost"]) {
+                        parts[key] = document.createElement("span");
+                        parts[key].className = key === "current" || key === "next" ? "sub" : key;
+                        card.append(parts[key]);
+                    }
+                    card.addEventListener("click", () => act({ type: "upgrade", key: u.key }));
+                    $("upgrades").append(card);
+                    upgradeCards.set(u.key, parts);
+                    return parts;
+                }
+
+                function renderState() {
+                    const f = state.fight;
+                    document.title = f ? "Arène — " + f.name : "Arène";
+                    setText($("name"), f ? f.emoji + " " + f.name : "🛠️ Atelier du combattant");
+                    setText($("intro"), f ? f.intro : "Aucun boss en vie : profites-en pour t'équiper !");
+                    setText($("boss-emoji"), f ? f.emoji : "💤");
+                    arena.disabled = !f;
+                    setText(
+                        $("hint"),
+                        f ? "Clique ou tape sur le boss pour le frapper" : "Attends qu'un admin invoque un boss"
+                    );
+                    setText(
+                        $("my-damage"),
+                        f
+                            ? f.rank
+                                ? "📊 Tes dégâts : " + fmt(f.myDamage) + " · #" + f.rank + " sur " + f.fighters
+                                : "📊 Tu n'as pas encore frappé"
+                            : ""
+                    );
+                    setText($("reward"), f ? "💰 Cagnotte : " + money(f.reward) : "");
+
+                    const st = state.stats;
+                    const stats = [
+                        "⚔️ " + fmt(st.perClick) + " / clic",
+                        "🎯 " + Math.round(st.crit * 1000) / 10 + " % de critiques (×" + st.critMultiplier + ")",
+                        st.mercPerMin ? "🗡️ " + fmt(st.mercPerMin) + " / min" : "🗡️ Pas de mercenaires",
+                        st.drink > 0 ? "🍹 +" + st.drink + " % (boisson)" : "🍹 Pas de boisson active"
+                    ];
+                    $("stats").replaceChildren(
+                        ...stats.map((t) => {
+                            const c = document.createElement("span");
+                            c.className = "chip";
+                            c.textContent = t;
+                            return c;
+                        })
+                    );
+
+                    const res = ["💵 " + money(state.money)].concat(
+                        state.materials.map((m) => m.emoji + " " + fmt(m.amount))
+                    );
+                    $("resources").replaceChildren(
+                        ...res.map((t, i) => {
+                            const c = document.createElement("span");
+                            c.className = "chip";
+                            c.textContent = t;
+                            if (i > 0) c.title = state.materials[i - 1].name;
+                            return c;
+                        })
+                    );
+
+                    for (const u of state.upgrades) {
+                        const p = upgradeCard(u);
+                        setText(
+                            p.title,
+                            u.emoji + " " + u.name + " · niv. " + u.level + (u.level >= u.max ? " (max)" : "")
+                        );
+                        setText(p.current, "Actuel : " + u.current);
+                        setText(p.next, u.next ? "Suivant : " + u.next : "Niveau maximum atteint");
+                        p.cost.replaceChildren();
+                        if (u.cost) {
+                            const parts = [
+                                { text: "💵 " + money(u.cost.money), enough: state.money >= u.cost.money }
+                            ].concat(
+                                u.cost.materials.map((m) => ({ text: m.emoji + " " + fmt(m.amount), enough: m.enough }))
+                            );
+                            parts.forEach((part, i) => {
+                                const s = document.createElement("span");
+                                s.textContent = (i ? " · " : "") + part.text;
+                                if (!part.enough) s.className = "lack";
+                                p.cost.append(s);
+                            });
+                        }
+                        p.card.classList.toggle("ready", u.affordable);
+                        p.card.disabled = !u.cost;
+                    }
+
+                    $("board-panel").hidden = !f;
+                    if (f) {
+                        const items = f.top.map((t) => {
+                            const li = document.createElement("li");
+                            if (t.you) li.className = "you";
+                            const n = document.createElement("span");
+                            n.textContent = t.name + (t.you ? " (toi)" : "");
+                            const d = document.createElement("span");
+                            d.textContent = fmt(t.damage);
+                            li.append(n, d);
+                            return li;
+                        });
+                        if (!items.length) {
+                            const li = document.createElement("li");
+                            li.className = "sub";
+                            li.textContent = "Personne n'a encore frappé : à toi l'honneur !";
+                            items.push(li);
+                        }
+                        $("board").replaceChildren(...items);
+                    }
+                }
+
+                // Ce qui bouge en continu (endurance, PV estimés, chrono)
+                function renderLive() {
+                    if (!state) return;
+                    const f = state.fight;
+                    if (f) {
+                        const hp = Math.max(0, f.hp - estDamage);
+                        setText($("hp-text"), fmt(hp) + " / " + fmt(f.maxHp) + " PV");
+                        fill("hp-fill", hp / f.maxHp);
+                        const left = f.endsIn - elapsed();
+                        setText($("time-left"), left > 0 ? "⏳ S'enfuit dans " + duration(left) : "⏳ Il s'enfuit…");
+                    } else {
+                        setText($("hp-text"), "Aucun boss");
+                        fill("hp-fill", 0);
+                        setText($("time-left"), "");
+                    }
+                    const st = staminaNow();
+                    setText($("st-text"), fmt(st) + " / " + fmt(state.stamina.max));
+                    fill("st-fill", st / state.stamina.max);
+                    const next = nextRegenIn();
+                    setText(
+                        $("st-regen"),
+                        next === null || st >= state.stamina.max
+                            ? "Barre pleine. +1 toutes les " +
+                                  state.stamina.regen / 1000 +
+                                  " s quand elle n'est pas pleine."
+                            : "+1 dans " +
+                                  Math.ceil(next / 1000) +
+                                  " s · +1 toutes les " +
+                                  state.stamina.regen / 1000 +
+                                  " s"
+                    );
+                }
+
+                function receive(next) {
+                    state = next;
+                    receivedAt = performance.now();
+                    renderState();
+                    renderLive();
+                }
+
+                // ---------- Réseau ----------
+                async function request(method, body) {
+                    const res = await fetch(api, {
+                        method,
+                        headers: body ? { "Content-Type": "application/json" } : undefined,
+                        body: body ? JSON.stringify(body) : undefined,
+                        cache: "no-store"
+                    });
+                    if (res.status === 404) {
+                        expire();
+                        return null;
+                    }
+                    const data = await res.json().catch(() => ({}));
+                    if (res.status >= 500 || res.status === 400) throw new Error(data.error || "Erreur");
+                    return data;
+                }
+
+                async function refresh() {
+                    if (expired || inFlight) return;
+                    try {
+                        const data = await request("GET");
+                        if (!data || inFlight) return;
+                        estDamage = 0;
+                        receive(data);
+                        setStatus("En ligne", "ok");
+                    } catch {
+                        setStatus("Hors ligne", "err");
+                    }
+                }
+
+                async function act(body) {
+                    if (expired) return;
+                    try {
+                        const data = await request("POST", body);
+                        if (!data) return;
+                        if (data.error) toast("❌ " + data.error);
+                        else if (body.type === "upgrade") toast("✅ Amélioration achetée !");
+                        if (data.state) receive(data.state);
+                        setStatus("En ligne", "ok");
+                    } catch {
+                        setStatus("Hors ligne", "err");
+                    }
+                }
+
+                async function flush() {
+                    if (expired || inFlight || !pending) return;
+                    inFlight = Math.min(pending, 50);
+                    pending -= inFlight;
+                    const sentEstimate = estDamage;
+                    try {
+                        const data = await request("POST", { type: "click", clicks: inFlight });
+                        if (!data) return;
+                        const hit = data.hit;
+                        if (hit) {
+                            if (hit.crits)
+                                floatText("💥 " + hit.crits + " critique" + (hit.crits > 1 ? "s" : ""), "crit");
+                            if (hit.misses)
+                                floatText("🥴 " + hit.misses + " raté" + (hit.misses > 1 ? "s" : ""), "miss");
+                            const loot = Object.entries(hit.loot || {})
+                                .map(([k, n]) => (k === "fer" ? "🔩" : k === "cristal" ? "💎" : "👻") + " +" + n)
+                                .join("  ");
+                            if (loot) floatText(loot, "loot");
+                            if (hit.killed) toast("🏆 C'est toi qui as porté le coup fatal !");
+                        }
+                        if (data.error) toast("❌ " + data.error);
+                        // Les dégâts estimés des clics envoyés sont maintenant dans l'état reçu
+                        estDamage = Math.max(0, estDamage - sentEstimate);
+                        if (data.state) receive(data.state);
+                        setStatus("En ligne", "ok");
+                    } catch {
+                        setStatus("Hors ligne", "err");
+                        estDamage = 0;
+                    } finally {
+                        inFlight = 0;
+                    }
+                }
+
+                // ---------- Clics ----------
+                function strike(x, y) {
+                    if (!state || expired) return;
+                    if (!state.fight) return toast("Aucun boss en vie pour l'instant.");
+                    if (staminaNow() < 1) return toast("😮‍💨 Plus d'endurance ! Attends qu'elle remonte.");
+                    refillTokens();
+                    if (tokens < 1) return; // trop vite : le bot ne compterait pas ce clic
+                    tokens -= 1;
+                    pending++;
+                    estDamage += state.stats.perClick;
+                    flash(false);
+                    floatText("-" + fmt(state.stats.perClick), "", x, y);
+                    renderLive();
+                }
+
+                arena.addEventListener("pointerdown", (e) => {
+                    e.preventDefault();
+                    strike(e.clientX, e.clientY);
+                });
+                // Clavier (Entrée / Espace) : l'événement click sans pointeur
+                arena.addEventListener("click", (e) => {
+                    if (e.detail === 0) strike();
+                });
+
+                setInterval(flush, 300);
+                setInterval(refresh, 3000);
+                setInterval(renderLive, 250);
+                refresh().then(() => {
+                    if (state) tokens = state.rules.burst;
+                });
+            })();
+        </script>
+    </body>
+</html>

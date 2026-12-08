@@ -9,6 +9,7 @@ const {
 } = require("discord.js");
 
 const { EPHEMERAL } = require("../helpers");
+const { gameEvents } = require("./events");
 
 /*
 ==================================================
@@ -363,6 +364,20 @@ function recordResult(economy, gameKey, { players, vsBot, state }) {
         const outcome = state.result.winner === null ? "draw" : state.result.winner === i ? "win" : "loss";
         economy.recordGame(p.id, key, outcome);
     });
+
+    // Prévenir les tournois (et tout autre abonné) du résultat
+    const winner = state.result.winner === null ? null : players[state.result.winner];
+    try {
+        gameEvents.emit("result", {
+            game: gameKey,
+            vsBot,
+            players: players.filter((p) => !p.isBot).map((p) => p.id),
+            winnerId: winner && !winner.isBot ? winner.id : null,
+            draw: state.result.winner === null
+        });
+    } catch (err) {
+        console.error("❌ Événement de fin de partie :", err);
+    }
 }
 
 function resultText(state, players) {

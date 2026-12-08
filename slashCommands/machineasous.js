@@ -4,7 +4,7 @@ const { EmbedBuilder } = require("../utils/theme");
 const { ECONOMY } = require("../config");
 const { money } = require("../utils/helpers");
 const c = require("../utils/casino");
-const render = require("../utils/casinoRender");
+const render = require("../utils/casinoRenderAsync");
 
 const JACKPOT_KEY = "casino.jackpot";
 const SYMBOLS = c.SLOT_SYMBOLS.map((s) => s.emoji);
@@ -30,8 +30,7 @@ module.exports = {
         const economy = interaction.client.economy;
         const userId = interaction.user.id;
         const bet = interaction.options.getInteger("mise");
-        if (!(await c.placeBet(interaction, bet))) return;
-        await interaction.deferReply();
+        if (!(await c.placeBet(interaction, bet, { defer: true }))) return;
 
         // Une partie de chaque mise alimente le jackpot
         let jackpot = getJackpot(economy) + Math.floor(bet * c.SLOT_JACKPOT_SHARE);
@@ -70,7 +69,7 @@ module.exports = {
                 .setTitle("🎰 Machine à sous")
                 .setColor("Purple")
                 .setDescription(`${info}\n\n🎲 Les rouleaux tournent…`),
-            gif: render.slotAnimation(reels, SYMBOLS),
+            gif: await render.slotAnimation(reels, SYMBOLS),
             finalEmbed: new EmbedBuilder()
                 .setTitle("🎰 Machine à sous")
                 .setColor(color)

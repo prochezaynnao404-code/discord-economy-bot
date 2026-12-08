@@ -4,7 +4,7 @@ const { EmbedBuilder } = require("../utils/theme");
 const { ECONOMY } = require("../config");
 const { money } = require("../utils/helpers");
 const c = require("../utils/casino");
-const render = require("../utils/casinoRender");
+const render = require("../utils/casinoRenderAsync");
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -32,8 +32,7 @@ module.exports = {
         const bet = interaction.options.getInteger("mise");
         const pickIndex = c.HORSES.findIndex((h) => h.name === interaction.options.getString("cheval"));
         const pick = c.HORSES[pickIndex];
-        if (!(await c.placeBet(interaction, bet))) return;
-        await interaction.deferReply();
+        if (!(await c.placeBet(interaction, bet, { defer: true }))) return;
 
         const { winner, frames } = c.planRace();
         const winnerIndex = c.HORSES.indexOf(winner);
@@ -51,7 +50,7 @@ module.exports = {
                 .setTitle("🏇 Course de chevaux")
                 .setColor("Blue")
                 .setDescription(`${info}\n\n🏁 Les chevaux sont partis !`),
-            gif: render.raceAnimation(c.HORSES, frames, c.RACE_LENGTH, pickIndex),
+            gif: await render.raceAnimation(c.HORSES, frames, c.RACE_LENGTH, pickIndex),
             finalEmbed: new EmbedBuilder()
                 .setTitle("🏇 Course de chevaux")
                 .setColor(won ? "Green" : "Red")
