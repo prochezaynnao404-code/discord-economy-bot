@@ -49,6 +49,15 @@ module.exports = {
                         .setDescription("Type d'événement (au hasard par défaut)")
                         .addChoices(...Object.entries(ev.TYPES).map(([value, name]) => ({ name, value })))
                 )
+                .addIntegerOption((o) =>
+                    o
+                        .setName("nombre")
+                        .setDescription(
+                            `Combien d'événements en même temps (1 par défaut, ${ev.CONFIG.MAX_RUNNING} max)`
+                        )
+                        .setMinValue(1)
+                        .setMaxValue(ev.CONFIG.MAX_RUNNING)
+                )
         )
         .addSubcommand((s) => s.setName("voir").setDescription("Réglages et gains possibles")),
 
@@ -94,12 +103,27 @@ module.exports = {
 
         if (sub === "lancer") {
             if (!ev.canPost(interaction.channel)) return fail("Je ne peux pas poster d'événement dans ce salon.");
-            const type = interaction.options.getString("type") || undefined;
-            await interaction.reply({ content: "🎲 C'est parti !", flags: EPHEMERAL });
-            const started = await ev.launchEvent(economy, interaction.channel, type);
-            if (!started) {
-                await interaction.editReply("❌ Un événement est déjà en cours sur ce serveur.").catch(() => {});
+            const type = interaction.options.getString("type");
+            const free = ev.CONFIG.MAX_RUNNING - ev.runningCount(guild.id);
+            if (free <= 0) {
+                return fail(
+                    `Il y a déjà ${ev.CONFIG.MAX_RUNNING} événements en cours sur ce serveur, attends qu'ils se terminent.`
+                );
             }
+            const wanted = interaction.options.getInteger("nombre") || 1;
+            const count = Math.min(wanted, free);
+            const types = type ? Array(count).fill(type) : ev.randomTypes(count);
+            await interaction.reply({
+                content:
+                    `🎲 C'est parti pour **${count}** événement${count > 1 ? "s" : ""} !` +
+                    (count < wanted ? ` (maximum ${ev.CONFIG.MAX_RUNNING} en même temps)` : ""),
+                flags: EPHEMERAL
+            });
+            await Promise.all(
+                types.map((t) =>
+                    ev.launchEvent(economy, interaction.channel, t).catch((err) => console.error("❌ Événement :", err))
+                )
+            );
             return;
         }
 

@@ -90,3 +90,29 @@ test("événements : gain, piège plafonné au solde et compteur de victoires", 
     assert.strictEqual(ev.getEventChannel(eco, "g"), null);
     eco.close();
 });
+
+test("événements : plusieurs en même temps, avec une limite par serveur", async () => {
+    const eco = new Economy(":memory:");
+    const releases = [];
+    const message = {
+        awaitMessageComponent: () => new Promise((_, reject) => releases.push(() => reject(new Error("fin")))),
+        edit: async () => {}
+    };
+    const channel = { id: "c", guild: { id: "multi" }, send: async () => message };
+
+    const launches = [];
+    for (let i = 0; i < ev.CONFIG.MAX_RUNNING; i++) launches.push(ev.launchEvent(eco, channel, "camion"));
+    await new Promise((r) => setImmediate(r));
+    assert.strictEqual(ev.runningCount("multi"), ev.CONFIG.MAX_RUNNING);
+    assert.strictEqual(await ev.launchEvent(eco, channel, "camion"), false);
+
+    releases.forEach((release) => release());
+    assert.deepStrictEqual(await Promise.all(launches), Array(ev.CONFIG.MAX_RUNNING).fill(true));
+    assert.strictEqual(ev.runningCount("multi"), 0);
+});
+
+test("événements : types au hasard différents tant que possible", () => {
+    const types = ev.randomTypes(Object.keys(ev.TYPES).length);
+    assert.strictEqual(new Set(types).size, types.length);
+    assert.strictEqual(ev.randomTypes(7).length, 7);
+});

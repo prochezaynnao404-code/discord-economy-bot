@@ -36,6 +36,7 @@ const CONFIG = {
     DURATION: 60 * 1000,
     RAIN_DURATION: 45 * 1000,
     RAIN_MAX: 25,
+    MAX_RUNNING: 5, // événements en même temps sur un serveur
     REWARDS: {
         camion: [8_000, 25_000],
         pluie: [1_500, 4_000],
@@ -159,8 +160,8 @@ function canPost(channel) {
 ---------- Déroulement ----------
 */
 
-const running = new Set(); // guildIds avec un événement en cours
-const pings = new Map(); // guildId -> mode de mention de l'événement en cours
+const running = new Map(); // guildId -> nombre d'événements en cours
+const pings = new Map(); // guildId -> mode de mention des événements
 
 // Premier message d'un événement : avec @here / @everyone selon les réglages du serveur
 function announce(channel, payload) {
@@ -337,17 +338,20 @@ async function runCalcul(economy, channel) {
 
 const RUNNERS = { camion: runCamion, pluie: runPluie, anagramme: runAnagramme, calcul: runCalcul, coffre: runCoffre };
 
-// Lance un événement (type au hasard si non précisé). false si un événement tourne déjà sur ce serveur
+// Lance un événement (type au hasard si non précisé). Plusieurs peuvent tourner en même temps ;
+// false si le serveur en a déjà CONFIG.MAX_RUNNING en cours
 async function launchEvent(economy, channel, type = pick(Object.keys(RUNNERS))) {
     const guildId = channel.guild.id;
-    if (running.has(guildId)) return false;
-    running.add(guildId);
+    const count = running.get(guildId) || 0;
+    if (count >= CONFIG.MAX_RUNNING) return false;
+    running.set(guildId, count + 1);
     pings.set(guildId, mentions.getPing(economy, "events", guildId));
     try {
         await RUNNERS[type](economy, channel);
     } finally {
-        running.delete(guildId);
-        pings.delete(guildId);
+        const left = (running.get(guildId) || 1) - 1;
+        if (left > 0) running.set(guildId, left);
+        else running.delete(guildId);
     }
     return true;
 }
@@ -374,7 +378,7 @@ function startRandomEvents(client, economy) {
             const channelId = getEventChannel(economy, guild.id);
             if (!channelId) continue;
             if (!nextAt.has(guild.id)) nextAt.set(guild.id, now + nextDelay());
-            if (now < nextAt.get(guild.id) || running.has(guild.id)) continue;
+            if (now < nextAt.get(guild.id)) continue;
             if (!isActive(activity.get(guild.id) || [], now)) continue; // on attend que ça bouge
 
             nextAt.set(guild.id, now + nextDelay());
@@ -387,8 +391,24 @@ function startRandomEvents(client, economy) {
     setInterval(tick, 60 * 1000).unref();
 }
 
+const runningCount = (guildId) => running.get(guildId) || 0;
+
+// Types au hasard, différents tant que possible
+function randomTypes(n, rng = Math.random) {
+    const all = Object.keys(RUNNERS);
+    const out = [];
+    let pool = [];
+    while (out.length < n) {
+        if (pool.length === 0) pool = [...all];
+        out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+    }
+    return out;
+}
+
 module.exports = {
     CONFIG,
+    runningCount,
+    randomTypes,
     TYPES,
     WORDS,
     normalize,
