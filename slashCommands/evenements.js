@@ -3,6 +3,7 @@ const { EmbedBuilder } = require("../utils/theme");
 
 const { EPHEMERAL, money } = require("../utils/helpers");
 const ev = require("../utils/randomEvents");
+const mentions = require("../utils/mentions");
 
 const range = ([a, b]) => `${money(a)} à ${money(b)}`;
 const minutes = (ms) => ms / 60000;
@@ -26,6 +27,18 @@ module.exports = {
                 )
         )
         .addSubcommand((s) => s.setName("desactiver").setDescription("Couper les événements aléatoires"))
+        .addSubcommand((s) =>
+            s
+                .setName("mention")
+                .setDescription("Prévenir tout le monde quand un événement apparaît")
+                .addStringOption((o) =>
+                    o
+                        .setName("mode")
+                        .setDescription("@here, @everyone ou aucune mention")
+                        .setRequired(true)
+                        .addChoices(...mentions.CHOICES)
+                )
+        )
         .addSubcommand((s) =>
             s
                 .setName("lancer")
@@ -61,6 +74,19 @@ module.exports = {
             });
         }
 
+        if (sub === "mention") {
+            const mode = interaction.options.getString("mode");
+            mentions.setPing(economy, "events", guild.id, mode);
+            const channel =
+                guild.channels.cache.get(ev.getEventChannel(economy, guild.id) || "") || interaction.channel;
+            return interaction.reply({
+                content:
+                    `✅ Mention des événements : **${mentions.MODES[mode].label}**.` +
+                    mentions.missingPermissionWarning(mode, channel),
+                flags: EPHEMERAL
+            });
+        }
+
         if (sub === "desactiver") {
             ev.setEventChannel(economy, guild.id, null);
             return interaction.reply({ content: "✅ Événements aléatoires désactivés.", flags: EPHEMERAL });
@@ -88,7 +114,8 @@ module.exports = {
                         (channelId ? `✅ Activés dans <#${channelId}>` : "❌ Désactivés (`/evenements salon`)") +
                             `\nFréquence : toutes les ${minutes(ev.CONFIG.DELAY_MIN)} à ${minutes(ev.CONFIG.DELAY_MAX)} min, ` +
                             `seulement si au moins ${ev.CONFIG.ACTIVITY_USERS} personnes ont parlé dans les ` +
-                            `${minutes(ev.CONFIG.ACTIVITY_WINDOW)} dernières minutes.`
+                            `${minutes(ev.CONFIG.ACTIVITY_WINDOW)} dernières minutes.` +
+                            `\nMention : **${mentions.MODES[mentions.getPing(economy, "events", guild.id)].label}** (\`/evenements mention\`)`
                     )
                     .addFields(
                         { name: ev.TYPES.camion, value: `Premier clic : ${range(R.camion)}` },

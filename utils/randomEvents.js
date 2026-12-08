@@ -11,6 +11,7 @@ const { EmbedBuilder } = require("./theme");
 const { EPHEMERAL, money, pick, randInt } = require("./helpers");
 const { syncTitles, newTitlesText } = require("./titles");
 const { normalize, scramble } = require("./work"); // mêmes règles que les mini-jeux de /work
+const mentions = require("./mentions");
 
 /*
 ==================================================
@@ -159,6 +160,13 @@ function canPost(channel) {
 */
 
 const running = new Set(); // guildIds avec un événement en cours
+const pings = new Map(); // guildId -> mode de mention de l'événement en cours
+
+// Premier message d'un événement : avec @here / @everyone selon les réglages du serveur
+function announce(channel, payload) {
+    const mode = pings.get(channel.guild.id) || "aucun";
+    return channel.send({ ...payload, ...mentions.pingPayload(mode, "🎲 **Événement !**") });
+}
 
 function embed(title, description, color = "Gold") {
     return new EmbedBuilder().setTitle(title).setDescription(description).setColor(color);
@@ -174,7 +182,7 @@ async function firstClick(channel, { title, text, label, emoji, onWin }) {
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId("event_claim").setLabel(label).setEmoji(emoji).setStyle(ButtonStyle.Success)
     );
-    const message = await channel.send({ embeds: [embed(title, text)], components: [row] });
+    const message = await announce(channel, { embeds: [embed(title, text)], components: [row] });
     const click = await message
         .awaitMessageComponent({ componentType: ComponentType.Button, time: CONFIG.DURATION })
         .catch(() => null);
@@ -190,7 +198,7 @@ async function firstClick(channel, { title, text, label, emoji, onWin }) {
 
 // Le premier qui écrit la bonne réponse gagne
 async function firstAnswer(economy, channel, { title, text, answer, prize }) {
-    const message = await channel.send({
+    const message = await announce(channel, {
         embeds: [embed(title, `${text}\n\n_Réponds dans ce salon, tu as ${CONFIG.DURATION / 1000} s !_`)]
     });
     const expected = normalize(answer);
@@ -266,7 +274,7 @@ async function runPluie(economy, channel) {
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId("event_rain").setLabel("Attraper").setEmoji("💸").setStyle(ButtonStyle.Success)
     );
-    const message = await channel.send({ embeds: [embed(title, text)], components: [row] });
+    const message = await announce(channel, { embeds: [embed(title, text)], components: [row] });
     const gains = new Map();
     const collector = message.createMessageComponentCollector({
         componentType: ComponentType.Button,
@@ -334,10 +342,12 @@ async function launchEvent(economy, channel, type = pick(Object.keys(RUNNERS))) 
     const guildId = channel.guild.id;
     if (running.has(guildId)) return false;
     running.add(guildId);
+    pings.set(guildId, mentions.getPing(economy, "events", guildId));
     try {
         await RUNNERS[type](economy, channel);
     } finally {
         running.delete(guildId);
+        pings.delete(guildId);
     }
     return true;
 }

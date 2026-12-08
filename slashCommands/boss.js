@@ -2,6 +2,7 @@ const { SlashCommandBuilder, PermissionFlagsBits } = require("discord.js");
 
 const { EPHEMERAL, money, pick } = require("../utils/helpers");
 const bs = require("../utils/boss");
+const mentions = require("../utils/mentions");
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -53,7 +54,19 @@ module.exports = {
             s.setName("combattre").setDescription("Frapper le boss et améliorer ton équipement (même sans boss)")
         )
         .addSubcommand((s) => s.setName("voir").setDescription("Afficher le boss et le classement des dégâts"))
-        .addSubcommand((s) => s.setName("retirer").setDescription("Faire disparaître le boss sans récompense (admin)")),
+        .addSubcommand((s) => s.setName("retirer").setDescription("Faire disparaître le boss sans récompense (admin)"))
+        .addSubcommand((s) =>
+            s
+                .setName("mention")
+                .setDescription("Prévenir tout le monde quand un boss apparaît (admin)")
+                .addStringOption((o) =>
+                    o
+                        .setName("mode")
+                        .setDescription("@here, @everyone ou aucune mention")
+                        .setRequired(true)
+                        .addChoices(...mentions.CHOICES)
+                )
+        ),
 
     async execute(interaction) {
         const economy = interaction.client.economy;
@@ -64,6 +77,18 @@ module.exports = {
         const isAdmin = interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
 
         if (sub === "combattre") return bs.openPanel(interaction, economy);
+
+        if (sub === "mention") {
+            if (!isAdmin) return fail("Il faut la permission **Gérer le serveur**.");
+            const mode = interaction.options.getString("mode");
+            mentions.setPing(economy, "boss", guild.id, mode);
+            return interaction.reply({
+                content:
+                    `✅ Mention à l'apparition d'un boss : **${mentions.MODES[mode].label}**.` +
+                    mentions.missingPermissionWarning(mode, interaction.channel),
+                flags: EPHEMERAL
+            });
+        }
 
         if (sub === "invoquer") {
             if (!isAdmin) return fail("Il faut la permission **Gérer le serveur** pour invoquer un boss.");
@@ -84,8 +109,10 @@ module.exports = {
                 message = (
                     await interaction.reply({
                         ...bs.bossPayload(economy, r.id),
-                        content: "@here ⚠️ **Un boss vient d'apparaître !**",
-                        allowedMentions: { parse: ["everyone"] },
+                        ...mentions.pingPayload(
+                            mentions.getPing(economy, "boss", guild.id),
+                            "⚠️ **Un boss vient d'apparaître !**"
+                        ),
                         withResponse: true
                     })
                 ).resource.message;
