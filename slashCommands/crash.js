@@ -5,6 +5,7 @@ const { ECONOMY } = require("../config");
 const { EPHEMERAL, money } = require("../utils/helpers");
 const c = require("../utils/casino");
 const { crashImage } = require("../utils/casinoRender");
+const { luckyFor } = require("../utils/luck");
 
 const TICK = 1000;
 
@@ -71,7 +72,7 @@ module.exports = {
         const bet = interaction.options.getInteger("mise");
         if (!(await c.placeBet(interaction, bet))) return;
 
-        const crash = c.crashPoint();
+        const crash = luckyFor(economy, userId, c.crashPoint, (x) => x >= 2);
         let finished = false;
 
         let response;

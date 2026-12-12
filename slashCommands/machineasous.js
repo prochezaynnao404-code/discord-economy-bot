@@ -5,6 +5,7 @@ const { ECONOMY } = require("../config");
 const { money } = require("../utils/helpers");
 const c = require("../utils/casino");
 const render = require("../utils/casinoRenderAsync");
+const { luckyFor } = require("../utils/luck");
 
 const JACKPOT_KEY = "casino.jackpot";
 const SYMBOLS = c.SLOT_SYMBOLS.map((s) => s.emoji);
@@ -37,7 +38,12 @@ module.exports = {
         economy.setSetting(JACKPOT_KEY, String(jackpot));
 
         // Le résultat est tiré et payé tout de suite, l'animation ne fait que le montrer
-        const reels = [c.spinReel(), c.spinReel(), c.spinReel()];
+        const reels = luckyFor(
+            economy,
+            userId,
+            () => [c.spinReel(), c.spinReel(), c.spinReel()],
+            (r) => c.slotPayout(r).jackpot || c.slotPayout(r).multiplier >= 1
+        );
         const outcome = c.slotPayout(reels);
         let payout = Math.floor(bet * outcome.multiplier);
         if (outcome.jackpot) {

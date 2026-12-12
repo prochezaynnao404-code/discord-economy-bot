@@ -5,6 +5,7 @@ const { ECONOMY } = require("../config");
 const { money, randInt } = require("../utils/helpers");
 const c = require("../utils/casino");
 const render = require("../utils/casinoRenderAsync");
+const { luckyFor } = require("../utils/luck");
 
 // Roulette européenne : 0 = vert, numéros rouges officiels
 const RED_NUMBERS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
@@ -47,7 +48,12 @@ module.exports = {
         const bet = interaction.options.getInteger("mise");
         if (!(await c.placeBet(interaction, bet, { defer: true }))) return;
 
-        const number = randInt(0, 36);
+        const number = luckyFor(
+            economy,
+            userId,
+            () => randInt(0, 36),
+            (n) => colorOf(n) === color
+        );
         const result = colorOf(number);
         const won = result === color;
         const payout = won ? bet * PAYOUT[color] : 0;

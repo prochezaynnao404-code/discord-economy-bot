@@ -146,17 +146,18 @@ function staminaNow(stored, at, max, now = Date.now()) {
 }
 
 // Dégâts d'un clic. ctx : { gear, level, drinkBoost(n), ivresse }
-function rollClick({ gear, level = 1, drinkBoost = (n) => n, ivresse = 0 }, rng = Math.random) {
+// luck : bonus de chance (/boost), multiplie les chances de coup critique
+function rollClick({ gear, level = 1, drinkBoost = (n) => n, ivresse = 0, luck = 0 }, rng = Math.random) {
     if (rng() < ivresseState(ivresse).workFail) return { damage: 0, miss: true, crit: false };
     let damage = drinkBoost(applyBonus(UPGRADES.arme.effect(gear.arme), level));
-    const crit = rng() < UPGRADES.precision.effect(gear.precision);
+    const crit = rng() < Math.min(1, UPGRADES.precision.effect(gear.precision) * (1 + luck));
     if (crit) damage *= CONFIG.CRIT_MULTIPLIER;
     return { damage, miss: false, crit };
 }
 
-// Butin d'un clic : 1 % un cristal, 8 % 1 ou 2 ferrailles
-function rollLoot(rng = Math.random) {
-    const r = rng();
+// Butin d'un clic : 1 % un cristal, 8 % 1 ou 2 ferrailles (plus avec de la chance)
+function rollLoot(rng = Math.random, luck = 0) {
+    const r = rng() / (1 + luck);
     if (r < 0.01) return { cristal: 1 };
     if (r < 0.09) return { fer: r < 0.05 ? 1 : 2 };
     return {};

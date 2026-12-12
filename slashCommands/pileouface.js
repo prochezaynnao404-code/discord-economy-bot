@@ -6,6 +6,7 @@ const { EPHEMERAL, money } = require("../utils/helpers");
 const c = require("../utils/casino");
 const render = require("../utils/casinoRenderAsync");
 const { setupMatch, unlockPlayers } = require("../utils/games/session");
+const { luckyFor } = require("../utils/luck");
 
 const FACES = { pile: "🪙 Pile", face: "👑 Face" };
 
@@ -68,7 +69,8 @@ module.exports = {
                 `\n💰 Mise : **${money(bet)}**${match.vsBot ? "" : ` chacun (pot ${money(bet * 2)})`}`;
 
             // ----- Résultat (tiré et payé avant l'animation) -----
-            const result = c.flipCoin();
+            // Contre le bot, la chance (/boost) peut relancer une pièce perdue
+            const result = match.vsBot ? luckyFor(economy, me.id, c.flipCoin, (r) => r === choice) : c.flipCoin();
             const winner = sides[result];
             let outcome;
             if (match.vsBot) {

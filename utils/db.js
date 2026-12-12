@@ -15,6 +15,7 @@ const { LoanRepo, migrateLoans } = require("./db/loans");
 const { ChessRepo, migrateChess } = require("./db/chess");
 const { TournamentRepo, migrateTournaments } = require("./db/tournament");
 const { BossRepo, migrateBoss } = require("./db/boss");
+const { BoostRepo, migrateBoosts } = require("./db/boosts");
 
 // Colonnes de la table users : ajoutées automatiquement si elles manquent
 const USER_COLUMNS = {
@@ -106,6 +107,7 @@ function migrate(db) {
     migrateChess(db);
     migrateTournaments(db);
     migrateBoss(db);
+    migrateBoosts(db);
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS inventory (
@@ -165,6 +167,7 @@ class Economy {
         this.chess = new ChessRepo(this.db);
         this.tournaments = new TournamentRepo(this.db, this);
         this.boss = new BossRepo(this.db, this);
+        this.boosts = new BoostRepo(this.db);
     }
 
     // ---------- Utilisateurs ----------

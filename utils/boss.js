@@ -5,6 +5,7 @@ const { EPHEMERAL, money, pick } = require("./helpers");
 const { percent } = require("./bar");
 const { syncTitles, newTitlesText } = require("./titles");
 const rules = require("./bossRules");
+const { luckOf } = require("./luck");
 
 const { CONFIG, BOSSES, MATERIALS, UPGRADES, hpBar, lootText, costText } = rules;
 
@@ -205,14 +206,16 @@ function strikeMany(economy, bossId, userId, clicks, now = Date.now()) {
     const user = economy.getUser(userId);
     const ivresse = economy.bar.getIvresse(userId, now);
     const drinkBoost = (n) => economy.bar.drinkBoost(userId, "degats", n, now);
+    const luck = luckOf(economy, userId, now);
     for (let i = 0; i < allowed; i++) {
         const roll = rules.rollClick({
             gear: economy.boss.getGear(userId, now),
             level: user.level,
             drinkBoost,
-            ivresse
+            ivresse,
+            luck
         });
-        const loot = roll.miss ? {} : rules.rollLoot();
+        const loot = roll.miss ? {} : rules.rollLoot(Math.random, luck);
         const r = economy.boss.click(bossId, userId, roll.damage, loot, now);
         if (r.status !== "ok") {
             if (!out.accepted) out.status = r.status;

@@ -33,12 +33,14 @@ class BarRepo {
             .all(userId, now);
     }
 
-    // Applique les bonus de boisson actifs à un montant (type : "gains" ou "xp")
+    // Applique les bonus actifs à un montant (type : "gains", "xp" ou "degats") :
+    // boisson du bar + boosts donnés par le propriétaire (/boost)
     drinkBoost(userId, type, amount, now = Date.now()) {
         const row = this.db
             .prepare("SELECT value FROM drink_effects WHERE userId = ? AND effect = ? AND expiresAt > ?")
             .get(userId, type, now);
-        return row ? Math.floor((amount * (100 + Math.round(row.value * 100))) / 100) : amount;
+        const bonus = (row?.value || 0) + (this.users.boosts?.total(userId, type, now) || 0);
+        return bonus ? Math.floor((amount * (100 + Math.round(bonus * 100))) / 100) : amount;
     }
 
     // buyerId paie, targetId boit (identiques si on commande pour soi)

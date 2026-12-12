@@ -5,6 +5,7 @@ const { ECONOMY } = require("../config");
 const { money } = require("../utils/helpers");
 const c = require("../utils/casino");
 const render = require("../utils/casinoRenderAsync");
+const { luckyFor } = require("../utils/luck");
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -34,7 +35,7 @@ module.exports = {
         const pick = c.HORSES[pickIndex];
         if (!(await c.placeBet(interaction, bet, { defer: true }))) return;
 
-        const { winner, frames } = c.planRace();
+        const { winner, frames } = luckyFor(economy, userId, c.planRace, (race) => race.winner === pick);
         const winnerIndex = c.HORSES.indexOf(winner);
         const won = winner === pick;
         const payout = won ? Math.floor(bet * pick.odds) : 0;

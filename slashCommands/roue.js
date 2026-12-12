@@ -5,6 +5,7 @@ const { ECONOMY } = require("../config");
 const { money } = require("../utils/helpers");
 const c = require("../utils/casino");
 const render = require("../utils/casinoRenderAsync");
+const { luckyFor } = require("../utils/luck");
 
 const format = (m) => `x${String(m).replace(".", ",")}`;
 const COUNTS = c.WHEEL_SEGMENTS.reduce((acc, m) => acc.set(m, (acc.get(m) || 0) + 1), new Map());
@@ -32,7 +33,7 @@ module.exports = {
         const bet = interaction.options.getInteger("mise");
         if (!(await c.placeBet(interaction, bet, { defer: true }))) return;
 
-        const final = c.spinWheel();
+        const final = luckyFor(economy, userId, c.spinWheel, (i) => c.WHEEL_SEGMENTS[i] > 1);
         const multiplier = c.WHEEL_SEGMENTS[final];
         const payout = Math.floor(bet * multiplier);
         c.settle(economy, userId, payout);

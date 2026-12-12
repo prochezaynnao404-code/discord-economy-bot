@@ -12,6 +12,7 @@ const { EPHEMERAL, money, pick, randInt } = require("./helpers");
 const { syncTitles, newTitlesText } = require("./titles");
 const { normalize, scramble } = require("./work"); // mêmes règles que les mini-jeux de /work
 const mentions = require("./mentions");
+const { luckyFor } = require("./luck");
 
 /*
 ==================================================
@@ -258,7 +259,12 @@ async function runCoffre(economy, channel) {
         label: "Ouvrir",
         emoji: "🗝️",
         onWin(user) {
-            const outcome = chestOutcome(Math.random());
+            const outcome = luckyFor(
+                economy,
+                user.id,
+                () => chestOutcome(Math.random()),
+                (o) => o !== "piege"
+            );
             const amount = randInt(...CONFIG.REWARDS[outcome]);
             const { applied, titles } = reward(economy, user.id, outcome === "piege" ? -amount : amount);
             const suffix = titles ? `\n${titles}` : "";
