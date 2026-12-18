@@ -1,13 +1,13 @@
 const { SlashCommandBuilder } = require("discord.js");
 const { EmbedBuilder } = require("../utils/theme");
 
-const { OWNER_ID } = require("../config");
+const { isBotAdmin } = require("../config");
 const { EPHEMERAL, duration } = require("../utils/helpers");
 const { EFFECTS, EVERYONE } = require("../utils/db/boosts");
 
 /*
 ==================================================
-/boost : réservé au propriétaire du bot (OWNER_ID)
+/boost : réservé aux admins du bot (ADMIN_IDS)
 Donne des boosts temporaires à un membre ou à tout le monde :
 💰 argent · ✨ XP · ⚔️ dégâts au boss · 🍀 chance
 ==================================================
@@ -80,7 +80,7 @@ module.exports = {
         .addSubcommand((s) => s.setName("liste").setDescription("Tous les boosts actifs")),
 
     async execute(interaction) {
-        if (interaction.user.id !== OWNER_ID) {
+        if (!isBotAdmin(interaction.user.id)) {
             return interaction.reply({
                 content: "❌ Seul le propriétaire du bot peut donner des boosts.",
                 flags: EPHEMERAL

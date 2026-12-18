@@ -1,7 +1,7 @@
 const { SlashCommandBuilder } = require("discord.js");
 const { EmbedBuilder } = require("../utils/theme");
 
-const { OWNER_ID } = require("../config");
+const { isBotAdmin } = require("../config");
 const { EPHEMERAL, money } = require("../utils/helpers");
 const { BRACKETS, computeWealthTax, exemptionThreshold, nextDueTime, runWealthTax } = require("../utils/tax");
 
@@ -130,7 +130,7 @@ module.exports = {
         }
 
         if (sub === "prelever") {
-            if (interaction.user.id !== OWNER_ID) {
+            if (!isBotAdmin(interaction.user.id)) {
                 return interaction.reply({ content: "❌ Réservé au propriétaire du bot.", flags: EPHEMERAL });
             }
             await interaction.deferReply({ flags: EPHEMERAL });

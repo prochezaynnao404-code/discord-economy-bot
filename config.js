@@ -7,9 +7,20 @@ function idList(value) {
         .filter(Boolean);
 }
 
+const OWNER_ID = process.env.OWNER_ID || "1184567704133324891";
+
+// Admins du bot : mêmes commandes que le propriétaire (/give, /boost, /security…)
+const ADMIN_IDS = [...new Set([OWNER_ID, ...idList(process.env.ADMIN_IDS || "1058823504532869160")])];
+
+function isBotAdmin(userId) {
+    return ADMIN_IDS.includes(userId);
+}
+
 module.exports = {
-    // Propriétaire du bot (commandes /give, /security)
-    OWNER_ID: process.env.OWNER_ID || "1184567704133324891",
+    // Propriétaire du bot (anti-nuke, rapports de sécurité)
+    OWNER_ID,
+    ADMIN_IDS,
+    isBotAdmin,
 
     // Membres de confiance ignorés par l'anti-nuke (séparés par des virgules)
     SECURITY_WHITELIST: idList(process.env.SECURITY_WHITELIST),

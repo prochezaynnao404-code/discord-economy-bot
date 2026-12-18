@@ -1,6 +1,6 @@
 const { SlashCommandBuilder } = require("discord.js");
 
-const { OWNER_ID } = require("../config");
+const { isBotAdmin } = require("../config");
 const { EPHEMERAL, money } = require("../utils/helpers");
 
 const FROM_LABELS = { poche: "de la poche", banque: "de la banque", tout: "de la poche puis de la banque" };
@@ -26,7 +26,7 @@ module.exports = {
         ),
 
     async execute(interaction) {
-        if (interaction.user.id !== OWNER_ID) {
+        if (!isBotAdmin(interaction.user.id)) {
             return interaction.reply({
                 content: "❌ Seul le propriétaire du bot peut utiliser cette commande.",
                 flags: EPHEMERAL

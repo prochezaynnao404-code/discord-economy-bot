@@ -1,7 +1,7 @@
 const { SlashCommandBuilder } = require("discord.js");
 const { EmbedBuilder } = require("../utils/theme");
 
-const { OWNER_ID } = require("../config");
+const { isBotAdmin } = require("../config");
 const { EPHEMERAL } = require("../utils/helpers");
 const { createBackup, loadBackup, restoreBackup } = require("../security/backup");
 const { lockdown, unlock, isLocked } = require("../security/lockdown");
@@ -21,7 +21,7 @@ module.exports = {
         .addSubcommand((s) => s.setName("unlock").setDescription("Lever le verrouillage des salons")),
 
     async execute(interaction) {
-        if (interaction.user.id !== OWNER_ID && interaction.user.id !== interaction.guild.ownerId) {
+        if (!isBotAdmin(interaction.user.id) && interaction.user.id !== interaction.guild.ownerId) {
             return interaction.reply({
                 content: "❌ Tu n'as pas accès aux commandes de sécurité d'Irisiabot.",
                 flags: EPHEMERAL
