@@ -5,6 +5,7 @@ const { xpForLevel, levelColor } = require("../utils/levels");
 const { monthKey } = require("../utils/business");
 const { ivresseState } = require("../utils/bar");
 const { renderProfile } = require("../utils/profileRender");
+const { plainText } = require("../utils/fonts");
 const { RARITIES, syncTitles, equippedTitle, newTitlesText } = require("../utils/titles");
 
 const fmt = (n) => `${Number(n).toLocaleString("fr-FR").replace(/\s/g, " ")} $`;
@@ -37,8 +38,9 @@ function businessInfo(economy, userId) {
 }
 
 // Badges affichés sous le nom (les plus prestigieux d'abord)
-function badgesFor(economy, data, rank, business) {
+function badgesFor(economy, data, rank, business, partnerName = null) {
     const badges = [];
+    if (partnerName) badges.push({ label: `En couple avec ${plainText(partnerName)}`, color: "#f472b6" });
     if (data.level <= 1 && data.xp === 0) rank = null; // pas de badge de rang sans activité
     if (rank === 1) badges.push({ label: "N°1 du serveur", color: BADGE_COLORS.gold });
     else if (rank && rank <= 3) badges.push({ label: "Top 3", color: BADGE_COLORS.gold });
@@ -55,6 +57,9 @@ function badgesFor(economy, data, rank, business) {
 
     if (data.dailyStreak >= 7) badges.push({ label: "Assidu", color: BADGE_COLORS.green });
     if (data.drinks >= 20) badges.push({ label: "Habitué du bar", color: BADGE_COLORS.amber });
+
+    if (data.auctionsWon) badges.push({ label: `Enchères ×${data.auctionsWon}`, color: BADGE_COLORS.gold });
+    if (data.donated >= 10_000_000) badges.push({ label: "Mécène", color: BADGE_COLORS.green });
 
     if (data.heistsWon >= 5) badges.push({ label: "Braqueur", color: BADGE_COLORS.red });
     if (economy.heist.getJail(data.userId)) badges.push({ label: "En prison", color: BADGE_COLORS.red });
@@ -86,12 +91,17 @@ module.exports = {
         const rank = economy.levelRank(user.id);
         const business = businessInfo(economy, user.id);
         const joinedAt = member?.joinedAt ?? null;
+        const style = economy.cosmetics.getStyle(user.id); // fond et couleur achetés avec /style
+        const marriage = economy.marriage.get(user.id);
+        const partner = marriage ? await interaction.client.users.fetch(marriage.partner).catch(() => null) : null;
+        const partnerName = partner ? partner.globalName || partner.username : null;
 
         const png = await renderProfile({
             username: user.username,
             displayName: member?.displayName || user.globalName || user.username,
             avatarUrl: (member ?? user).displayAvatarURL({ extension: "png", forceStatic: true, size: 512 }),
-            accent: levelColor(data.level),
+            accent: style.color?.hex ?? levelColor(data.level),
+            theme: style.background,
             level: data.level,
             xp: data.xp,
             xpMax: xpForLevel(data.level),
@@ -104,7 +114,7 @@ module.exports = {
             dailyMax: ECONOMY.DAILY_STREAK_MAX,
             joinedAt,
             memberDays: joinedAt ? Math.floor((Date.now() - joinedAt.getTime()) / 86400000) : 0,
-            badges: badgesFor(economy, data, rank, business),
+            badges: badgesFor(economy, data, rank, business, partnerName),
             title: title && { name: title.name, color: RARITIES[title.rarity].color },
             business
         });

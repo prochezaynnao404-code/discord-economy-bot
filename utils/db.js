@@ -5,6 +5,7 @@ const Database = require("better-sqlite3");
 const { xpForLevel, levelFromTotal } = require("./levels");
 const { BusinessRepo, migrateBusiness } = require("./db/business");
 const { FactoryRepo, migrateFactory } = require("./db/factory");
+const { ComplexRepo, migrateComplex } = require("./db/complex");
 const { DrawingRepo, migrateDrawing } = require("./db/drawing");
 const { BarRepo, migrateBar } = require("./db/bar");
 const { AdventRepo, migrateAdvent } = require("./db/advent");
@@ -16,6 +17,11 @@ const { ChessRepo, migrateChess } = require("./db/chess");
 const { TournamentRepo, migrateTournaments } = require("./db/tournament");
 const { BossRepo, migrateBoss } = require("./db/boss");
 const { BoostRepo, migrateBoosts } = require("./db/boosts");
+const { CosmeticsRepo, migrateCosmetics } = require("./db/cosmetics");
+const { AuctionRepo, migrateAuction } = require("./db/auction");
+const { MonumentRepo, migrateMonument } = require("./db/monument");
+const { ResearchRepo, migrateResearch } = require("./db/research");
+const { MarriageRepo, migrateMarriage } = require("./db/marriage");
 
 // Colonnes de la table users : ajoutées automatiquement si elles manquent
 const USER_COLUMNS = {
@@ -54,7 +60,9 @@ const USER_COLUMNS = {
     workEarned: "INTEGER NOT NULL DEFAULT 0",
     eventWins: "INTEGER NOT NULL DEFAULT 0",
     bossDamage: "INTEGER NOT NULL DEFAULT 0",
-    bossKills: "INTEGER NOT NULL DEFAULT 0"
+    bossKills: "INTEGER NOT NULL DEFAULT 0",
+    auctionsWon: "INTEGER NOT NULL DEFAULT 0",
+    donated: "INTEGER NOT NULL DEFAULT 0"
 };
 
 const COOLDOWN_COLUMNS = new Set(["lastDaily", "lastRob", "lastWork", "lastDrawReward"]);
@@ -98,6 +106,7 @@ function migrate(db) {
 
     migrateBusiness(db);
     migrateFactory(db);
+    migrateComplex(db);
     migrateDrawing(db);
     migrateBar(db);
     migrateAdvent(db);
@@ -108,6 +117,11 @@ function migrate(db) {
     migrateTournaments(db);
     migrateBoss(db);
     migrateBoosts(db);
+    migrateCosmetics(db);
+    migrateAuction(db);
+    migrateMonument(db);
+    migrateResearch(db);
+    migrateMarriage(db);
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS inventory (
@@ -157,6 +171,7 @@ class Economy {
         migrate(this.db);
         this.business = new BusinessRepo(this.db, this);
         this.factory = new FactoryRepo(this.db, this);
+        this.complex = new ComplexRepo(this.db, this);
         this.drawing = new DrawingRepo(this.db, this);
         this.bar = new BarRepo(this.db, this);
         this.advent = new AdventRepo(this.db, this);
@@ -168,6 +183,11 @@ class Economy {
         this.tournaments = new TournamentRepo(this.db, this);
         this.boss = new BossRepo(this.db, this);
         this.boosts = new BoostRepo(this.db);
+        this.cosmetics = new CosmeticsRepo(this.db, this);
+        this.auction = new AuctionRepo(this.db, this);
+        this.monument = new MonumentRepo(this.db, this);
+        this.research = new ResearchRepo(this.db, this);
+        this.marriage = new MarriageRepo(this.db, this);
     }
 
     // ---------- Utilisateurs ----------

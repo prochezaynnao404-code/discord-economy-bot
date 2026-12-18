@@ -1,4 +1,14 @@
-const { BUSINESS, UPGRADES, BOTS, businessStats, accruedPassive, monthKey } = require("../business");
+const {
+    BUSINESS,
+    UPGRADES,
+    BOTS,
+    PERK_EFFECTS,
+    hasPerk,
+    perksOf,
+    businessStats,
+    accruedPassive,
+    monthKey
+} = require("../business");
 const { addColumns } = require("./columns");
 
 const PAY_LOG_KEEP = 30 * 24 * 60 * 60 * 1000;
@@ -14,6 +24,9 @@ const BUSINESS_COLUMNS = {
     lastSettle: "INTEGER NOT NULL DEFAULT 0",
     totalEarned: "INTEGER NOT NULL DEFAULT 0",
     salary: "INTEGER NOT NULL DEFAULT 0", // salaire quotidien de chaque employé, choisi par le patron
+    // Dernier encaissement automatique (avantage « auto »)
+    autoCollected: "INTEGER NOT NULL DEFAULT 0",
+    autoCollectedAt: "INTEGER NOT NULL DEFAULT 0",
     // Profil public (NULL = non renseigné ; couleur NULL = automatique)
     slogan: "TEXT",
     description: "TEXT",
@@ -147,14 +160,42 @@ class BusinessRepo {
     }
 
     // Vue complète : entreprise + robots + employés + stats + argent en attente
+    // Rang des avantages : étoiles de l'usine + niveau du complexe (un par choix au niveau max de l'usine)
+    perkRank(businessId) {
+        const row = this.db
+            .prepare(
+                `SELECT COALESCE((SELECT stars FROM factories WHERE businessId = ?), 0)
+                 + COALESCE((SELECT level FROM complexes WHERE businessId = ?), 0) AS rank`
+            )
+            .get(businessId, businessId);
+        return row?.rank ?? 0;
+    }
+
+    // Réduction d'impôt sur la fortune du joueur (avantage « fiscal » de l'entreprise qu'il a fondée)
+    taxDiscount(userId) {
+        const biz = this.getBusinessByOwner(userId);
+        return biz && hasPerk(this.perkRank(biz.id), "fiscal") ? PERK_EFFECTS.fiscal : 0;
+    }
+
     getBusinessView(businessId, now = Date.now()) {
         const biz = this.getBusiness(businessId);
         if (!biz) return null;
         const bots = this.getBusinessBots(businessId);
         const employees = this.getEmployees(businessId);
-        const stats = businessStats(biz, bots, employees.length);
+        const perks = perksOf(this.perkRank(businessId));
+        const research = this.money.research.levels(businessId, now);
+        const stats = businessStats(biz, bots, employees.length, perks.rank, research);
         const passive = accruedPassive(biz, stats, now);
-        return { biz, bots, employees, stats, passive, collectable: passive + biz.vault };
+        return { biz, bots, employees, stats, perks, passive, collectable: passive + biz.vault };
+    }
+
+    // Verse un encaissement au fondateur : en banque avec l'avantage « Virement direct », sinon en poche
+    #payOwner(ownerId, amount, rank) {
+        if (amount <= 0) return false;
+        this.money.addMoney(ownerId, amount);
+        if (!hasPerk(rank, "banque")) return false;
+        this.money.deposit(ownerId, amount);
+        return true;
     }
 
     // Fige le revenu passif accumulé avant tout changement de taux (robots, employés, améliorations)
@@ -176,8 +217,34 @@ class BusinessRepo {
             this.db
                 .prepare("UPDATE businesses SET pending = 0, vault = 0, totalEarned = totalEarned + ? WHERE id = ?")
                 .run(amount, biz.id);
-            if (amount > 0) this.money.addMoney(ownerId, amount);
-            return { amount, passive: view.passive, vault: view.biz.vault };
+            const toBank = this.#payOwner(ownerId, amount, view.perks.rank);
+            return { amount, passive: view.passive, vault: view.biz.vault, toBank };
+        })();
+    }
+
+    // Avantage « Encaissement automatique » (chaque nuit, après les salaires) : tout est versé au fondateur,
+    // sauf la paie du lendemain (salaire × employés), gardée au coffre.
+    // Renvoie [{ businessId, ownerId, amount, toBank }]
+    autoCollect(now = Date.now()) {
+        return this.db.transaction(() => {
+            const done = [];
+            for (const { id } of this.db.prepare("SELECT id FROM businesses").all()) {
+                const rank = this.perkRank(id);
+                if (!hasPerk(rank, "auto")) continue;
+                const view = this.settleBusiness(id, now);
+                const reserve = view.biz.salary * view.employees.length;
+                const amount = Math.max(0, view.collectable - reserve);
+                const keep = view.collectable - amount;
+                this.db
+                    .prepare(
+                        `UPDATE businesses SET pending = 0, vault = ?, totalEarned = totalEarned + ?,
+                         autoCollected = ?, autoCollectedAt = ? WHERE id = ?`
+                    )
+                    .run(keep, amount, amount, now, id);
+                const toBank = this.#payOwner(view.biz.ownerId, amount, rank);
+                done.push({ businessId: id, ownerId: view.biz.ownerId, amount, toBank });
+            }
+            return done;
         })();
     }
 
@@ -400,7 +467,8 @@ class BusinessRepo {
             for (const biz of this.db.prepare("SELECT id, name, ownerId FROM businesses").all()) {
                 const [top] = this.monthRanking(biz.id, month);
                 if (!top) continue;
-                const prize = prizeOf(top.contributed);
+                const prize =
+                    prizeOf(top.contributed) * (hasPerk(this.perkRank(biz.id), "eotm") ? PERK_EFFECTS.eotm : 1);
                 if (insert.run(month, biz.id, top.userId, top.works, top.contributed, prize).changes !== 1) continue;
                 this.money.addMoney(top.userId, prize);
                 this.logPay(biz.id, top.userId, "prime", prize);

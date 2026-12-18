@@ -11,6 +11,9 @@ const {
     factoryLevel,
     levelThreshold,
     dailyCap,
+    weekKey,
+    PRESTIGE,
+    CONTRACTS,
     ClickTracker
 } = require("../utils/factory");
 const {
@@ -190,8 +193,9 @@ test("supprimer l'entreprise efface l'usine et ferme les liens", () => {
     const { token } = openFactorySession({ economy: eco, userId: boss, businessId: id }, T0);
     eco.factory.produce(id, boss, 100, 1, T0);
     eco.factory.buyMachine(id, boss, "chariot", 1, T0);
+    eco.factory.getContracts(id, T0);
     eco.business.deleteBusiness(boss);
-    for (const table of ["factories", "factory_machines", "factory_workers"]) {
+    for (const table of ["factories", "factory_machines", "factory_workers", "factory_contracts"]) {
         assert.strictEqual(eco.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
     }
     assert.strictEqual(eco.factory.getFactory(id, T0), null);
@@ -271,7 +275,13 @@ test("panneau Discord : un seul bouton avec la page web, commandes complètes sa
     const ids = ({ rows }) => rows.flat().map((c) => c.custom_id);
     assert.deepStrictEqual(ids(await open(worker)), ["factory:produce", "factory:refresh", "factory:buy"]);
     const panel = await open(boss);
-    assert.deepStrictEqual(ids(panel), ["factory:produce", "factory:sell", "factory:refresh", "factory:buy"]);
+    assert.deepStrictEqual(ids(panel), [
+        "factory:produce",
+        "factory:sell",
+        "factory:refresh",
+        "factory:buy",
+        "factory:contract"
+    ]);
 
     const press = async (customId, values) => {
         let update;
@@ -330,4 +340,151 @@ test("livraison plafonnée : les caisses non livrées restent en attente", () =>
     assert.strictEqual(sold.crates, cap);
     assert.strictEqual(sold.payouts[0].amount, Math.floor(sold.value * FACTORY.WORKER_SHARE));
     assert.strictEqual(eco.factory.pendingCrates(id, worker), cap);
+});
+
+// Usine au niveau max (sans passer des heures à cliquer)
+function maxOut(eco, id, boss) {
+    eco.factory.produce(id, boss, 1, 1, T0);
+    eco.db
+        .prepare("UPDATE factories SET produced = ?, crates = ? WHERE businessId = ?")
+        .run(levelThreshold(FACTORY.LEVEL_MAX), 1e9, id);
+}
+
+test("délocalisation : niveau max requis, tout repart de zéro contre une étoile", () => {
+    const { eco, id, boss, worker } = setup();
+    eco.factory.produce(id, worker, 100, 1, T0);
+    eco.factory.buyMachine(id, boss, "chariot", 1, T0);
+    assert.deepStrictEqual(eco.factory.delocalize(id, boss, T0), { status: "level" });
+    maxOut(eco, id, boss);
+    assert.strictEqual(eco.factory.getFactory(id, T0).canDelocalize, true);
+    assert.deepStrictEqual(eco.factory.delocalize(id, worker, T0), { status: "none" });
+    assert.strictEqual(eco.factory.buyMachine(id, boss, "lune", 1, T0), "locked");
+
+    assert.deepStrictEqual(eco.factory.delocalize(id, boss, T0), { status: "ok", stars: 1 });
+    const f = eco.factory.getFactory(id, T0);
+    assert.strictEqual(f.stars, 1);
+    assert.strictEqual(f.level, 1);
+    assert.strictEqual(f.produced, 0);
+    assert.strictEqual(f.crates, PRESTIGE.STARTER_CRATES);
+    assert.deepStrictEqual(f.machines, {});
+    assert.strictEqual(f.canDelocalize, false);
+    assert.strictEqual(eco.factory.pendingCrates(id, worker), 0);
+    // Le classement des ouvriers est gardé
+    assert.ok(eco.factory.topWorkers(id).some((w) => w.userId === worker));
+
+    // Bonus : production et plafond
+    assert.strictEqual(f.perClick, 1 + PRESTIGE.PRODUCTION);
+    assert.strictEqual(f.sale.cap, dailyCap(1, 1));
+    assert.ok(dailyCap(1, 1) > dailyCap(1));
+    assert.strictEqual(eco.factory.produce(id, boss, 4, 1, T0), 4 * (1 + PRESTIGE.PRODUCTION));
+
+    // Machine exclusive débloquée par l'étoile
+    eco.db.prepare("UPDATE factories SET crates = 1e10 WHERE businessId = ?").run(id);
+    assert.strictEqual(eco.factory.buyMachine(id, boss, "lune", 1, T0), "ok");
+    assert.strictEqual(eco.factory.buyMachine(id, boss, "temporel", 1, T0), "locked");
+
+    // Titre
+    const { syncTitles } = require("../utils/titles");
+    assert.ok(syncTitles(eco, boss, T0).some((t) => t.id === "delocalise"));
+
+    // Maximum d'étoiles
+    eco.db.prepare("UPDATE factories SET stars = ? WHERE businessId = ?").run(PRESTIGE.MAX_STARS, id);
+    maxOut(eco, id, boss);
+    assert.strictEqual(eco.factory.getFactory(id, T0).canDelocalize, false);
+    assert.deepStrictEqual(eco.factory.delocalize(id, boss, T0), { status: "max" });
+});
+
+test("commandes : trois par jour, prestige au niveau max, récompenses et renouvellement", () => {
+    const { eco, id, boss, worker } = setup();
+    const list = eco.factory.getContracts(id, T0);
+    assert.deepStrictEqual(
+        list.map((c) => c.slot),
+        ["petite", "moyenne", "grosse"]
+    );
+    // Stables pendant la journée, même après avoir acheté des machines
+    const petite = list[0];
+    eco.factory.produce(id, boss, 2000, 1, T0);
+    eco.factory.buyMachine(id, boss, "bras", 1, T0);
+    assert.deepStrictEqual(eco.factory.getContracts(id, T0 + 1000)[0], petite);
+    assert.ok(petite.crates >= 5 * CONTRACTS.petite.seconds);
+    assert.ok(eco.factory.getContracts(id, T0)[2].crates > petite.crates);
+
+    assert.deepStrictEqual(eco.factory.fulfillContract(id, worker, "petite", T0), { status: "none" });
+    assert.deepStrictEqual(eco.factory.fulfillContract(id, boss, "petite", T0), { status: "crates" });
+    assert.deepStrictEqual(eco.factory.fulfillContract(id, boss, "prestige", T0), { status: "invalid" });
+    assert.throws(() => eco.factory.fulfillContract(id, boss, "toString", T0));
+
+    eco.db.prepare("UPDATE factories SET crates = 1e9 WHERE businessId = ?").run(id);
+    const vault = eco.business.getBusiness(id).vault;
+    const done = eco.factory.fulfillContract(id, boss, "petite", T0);
+    assert.strictEqual(done.status, "ok");
+    assert.strictEqual(eco.factory.getFactory(id, T0).crates, 1e9 - petite.crates);
+    assert.strictEqual(eco.business.getBusiness(id).vault, vault + petite.money);
+    assert.ok(petite.money > 0);
+    assert.deepStrictEqual(eco.factory.fulfillContract(id, boss, "petite", T0), { status: "done" });
+    assert.strictEqual(eco.factory.getFactory(id, T0).contractsDone, 1);
+
+    // Potion pour le patron
+    eco.factory.fulfillContract(id, boss, "grosse", T0);
+    const potions = eco.db.prepare("SELECT amount FROM inventory WHERE userId = ? AND item = 'potion_temps'").get(boss);
+    assert.strictEqual(potions.amount, CONTRACTS.grosse.potions);
+
+    // Boost : production ×2 pendant 1 h, seulement pendant la durée
+    const { perSecond } = eco.factory.getFactory(id, T0);
+    eco.factory.fulfillContract(id, boss, "moyenne", T0);
+    const boosted = eco.factory.getFactory(id, T0);
+    assert.deepStrictEqual(boosted.boost, { mult: 2, until: T0 + 3600_000 });
+    assert.strictEqual(boosted.perSecond, perSecond * 2);
+    const before = boosted.crates;
+    // 30 min dont 30 min boostées
+    assert.strictEqual(eco.factory.getFactory(id, T0 + 1800_000).crates, before + perSecond * 1800 * 2);
+    // 2 h : 1 h boostée + 1 h normale
+    assert.strictEqual(eco.factory.getFactory(id, T0 + 7200_000).crates, before + perSecond * 3600 * 3);
+    assert.strictEqual(eco.factory.getFactory(id, T0 + 7200_000).boost, null);
+
+    // Le lendemain : nouvelles commandes
+    const tomorrow = T0 + 24 * 3600 * 1000;
+    assert.ok(eco.factory.getContracts(id, tomorrow).every((c) => !c.done));
+
+    // Niveau max : commande de prestige de la semaine
+    maxOut(eco, id, boss);
+    const weekly = eco.factory.getContracts(id, tomorrow).find((c) => c.slot === "prestige");
+    assert.strictEqual(weekly.period, weekKey(tomorrow));
+    assert.ok(weekly.potions > 0 && weekly.boostMult === 3 && weekly.money > 0);
+    // Elle reste après une délocalisation (mais recalculée tant qu'elle n'est pas honorée)
+    eco.factory.delocalize(id, boss, tomorrow);
+    const after = eco.factory.getContracts(id, tomorrow).find((c) => c.slot === "prestige");
+    assert.ok(after && after.crates < weekly.crates);
+});
+
+test("semaine : lundi en heure de Paris", () => {
+    assert.strictEqual(weekKey(Date.UTC(2026, 11, 14, 12)), "2026-12-14"); // lundi
+    assert.strictEqual(weekKey(Date.UTC(2026, 11, 20, 22, 30)), "2026-12-14"); // dimanche 23 h 30 à Paris
+    assert.strictEqual(weekKey(Date.UTC(2026, 11, 20, 23, 30)), "2026-12-21"); // lundi 0 h 30 à Paris
+});
+
+test("page : délocalisation et commandes passent par submitAction", () => {
+    const { eco, id, boss, worker } = setup();
+    const bossLink = openFactorySession({ economy: eco, userId: boss, businessId: id }, T0);
+    const workerLink = openFactorySession({ economy: eco, userId: worker, businessId: id }, T0);
+    const view = factoryView(bossLink, T0);
+    assert.strictEqual(view.contracts.length, 3);
+    assert.match(view.contracts[0].reward, /au coffre/);
+    assert.strictEqual(view.prestige.canDelocalize, false);
+    assert.ok(view.machines.find((m) => m.type === "lune").locked);
+
+    assert.strictEqual(submitAction(bossLink.token, { type: "contract", slot: "nope" }, T0).status, "invalid");
+    assert.strictEqual(submitAction(bossLink.token, { type: "contract", slot: ["petite"] }, T0).status, "invalid");
+    assert.match(submitAction(workerLink.token, { type: "contract", slot: "petite" }, T0).error, /fondateur/);
+    assert.match(submitAction(bossLink.token, { type: "delocalize" }, T0).error, /niveau/);
+
+    maxOut(eco, id, boss);
+    const contract = submitAction(bossLink.token, { type: "contract", slot: "petite" }, T0);
+    assert.strictEqual(contract.status, "ok");
+    assert.match(contract.contract.reward, /coffre/);
+    assert.match(submitAction(workerLink.token, { type: "delocalize" }, T0).error, /fondateur/);
+    const moved = submitAction(bossLink.token, { type: "delocalize" }, T0);
+    assert.strictEqual(moved.stars, 1);
+    assert.ok(moved.titles.includes("Délocalisateur"));
+    assert.strictEqual(factoryView(bossLink, T0).prestige.stars, 1);
 });

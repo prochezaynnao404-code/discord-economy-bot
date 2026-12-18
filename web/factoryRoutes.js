@@ -9,7 +9,7 @@ ROUTES DE L'USINE (jeu de clics des entreprises)
 GET  /usine/:jeton            page du jeu (HTML)
 GET  /api/usine/:jeton        état de l'usine vu par ce joueur
 GET  /api/usine/:jeton/logo   logo de l'entreprise (PNG)
-POST /api/usine/:jeton        { type: "click" | "buy" | "sell", … } : voir submitAction
+POST /api/usine/:jeton        { type: "click" | "buy" | "sell" | "delocalize" | "expand" | "contract" | "build" | "ship", … } : voir submitAction
 ==================================================
 */
 
@@ -43,13 +43,24 @@ function mountFactoryRoutes(app) {
 
     app.post("/api/usine/:token", express.json({ limit: "1kb" }), (req, res) => {
         noStore(res);
-        const { status, error, sold } = submitAction(req.params.token, req.body);
+        const { status, error, ...done } = submitAction(req.params.token, req.body);
         if (status === "expired") return res.status(404).json({ error: "expired" });
         if (status === "invalid") return res.status(400).json({ error: "invalid" });
         const session = getFactorySession(req.params.token);
         if (!session) return res.status(404).json({ error: "expired" });
         // Même refusée (prix qui a changé…), l'action renvoie l'état à jour
-        res.status(status === "refused" ? 409 : 200).json({ error, sold, state: factoryView(session) });
+        const { sold, stars, complexLevel, perk, shipped, contract, titles } = done;
+        res.status(status === "refused" ? 409 : 200).json({
+            error,
+            sold,
+            stars,
+            complexLevel,
+            perk,
+            shipped,
+            contract,
+            titles,
+            state: factoryView(session)
+        });
     });
 
     app.use("/api/usine", (err, req, res, next) => {

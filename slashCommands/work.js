@@ -4,10 +4,11 @@ const { EmbedBuilder } = require("../utils/theme");
 const { ECONOMY } = require("../config");
 const { EPHEMERAL, money, duration, randInt, lockUser, unlockUser } = require("../utils/helpers");
 const { applyBonus, levelBonus, formatBonus } = require("../utils/levels");
-const { BUSINESS } = require("../utils/business");
+const { BUSINESS, workBonus } = require("../utils/business");
 const { ivresseState } = require("../utils/bar");
 const { syncTitles, newTitlesText } = require("../utils/titles");
 const { jailNotice } = require("../utils/heist");
+const { applyMonumentBonus } = require("../utils/monument");
 const { WORK, gradeFor, makeChallenge, checkAnswer, isFast, workPay, careerBar } = require("../utils/work");
 
 const pct = (x) => `+${Math.round(x * 100)} %`;
@@ -92,6 +93,8 @@ module.exports = {
             }
 
             const job = economy.business.getEmployment(userId);
+            // Bonus d'employé, plus l'avantage « Prime d'entreprise » s'il est débloqué
+            const bonus = job ? workBonus(economy.business.perkRank(job.businessId)) : 0;
             const challenge = makeChallenge();
             const embed = new EmbedBuilder()
                 .setTitle("💼 Travail")
@@ -134,11 +137,14 @@ module.exports = {
             const grade = gradeFor(user.workShifts);
             const fast = isFast(challenge, elapsed);
             let gain = workPay(randInt(...ECONOMY.WORK_GAIN), {
-                businessBonus: job ? BUSINESS.WORK_BONUS : 0,
+                businessBonus: bonus,
                 gradeBonus: grade.bonus,
                 fast
             });
             gain = applyBonus(gain, user.level);
+            // Monument du serveur terminé récemment : bonus pour tout le monde
+            const monument = economy.monument.bonus().total;
+            gain = applyMonumentBonus(gain, monument);
             const beforeDrink = gain;
             gain = economy.bar.drinkBoost(userId, "gains", gain);
             const shifts = economy.recordWork(userId, gain);
@@ -151,8 +157,9 @@ module.exports = {
             const bonuses = [
                 ...(grade.bonus > 0 ? [`${grade.name.toLowerCase()} ${pct(grade.bonus)}`] : []),
                 ...(fast ? [`rapidité ${pct(WORK.FAST_BONUS)}`] : []),
-                ...(job ? [`entreprise ${pct(BUSINESS.WORK_BONUS)}`] : []),
+                ...(job ? [`entreprise ${pct(bonus)}`] : []),
                 ...(levelBonus(user.level) > 0 ? [`niveau ${formatBonus(user.level)}`] : []),
+                ...(monument > 0 ? [`monument ${pct(monument)}`] : []),
                 ...(gain > beforeDrink ? [`bar +${money(gain - beforeDrink)}`] : [])
             ];
             const newTitles = syncTitles(economy, userId);

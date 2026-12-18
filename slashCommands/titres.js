@@ -70,6 +70,7 @@ function collectionEmbed(target, user, unlocked, ctx, ownView) {
                     return `✅ ${titleLabel(t)}${equipped?.id === t.id ? " · _porté_" : ""}`;
                 }
                 if (t.price) return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — ${money(t.price)}`;
+                if (t.auction) return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — lot unique des \`/encheres\``;
                 return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — ${t.hint}${ownView ? `\n└ ${progressText(t, ctx)}` : ""}`;
             });
         embed.addFields({ name: label, value: lines.join("\n"), inline: false });

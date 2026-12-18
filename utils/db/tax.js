@@ -32,7 +32,7 @@ class TaxRepo {
 
             for (const u of users) {
                 const wealth = u.money + u.bank;
-                const amount = Math.min(wealth, taxOf(wealth));
+                const amount = Math.min(wealth, taxOf(wealth, u.userId));
                 if (amount <= 0) continue;
                 const fromPocket = Math.min(u.money, amount);
                 takeMoney.run(fromPocket, amount - fromPocket, u.userId);

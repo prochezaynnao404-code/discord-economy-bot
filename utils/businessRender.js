@@ -172,6 +172,12 @@ async function renderBusinessCard({ biz, icon, founder, rank, stats, employees, 
     const sector = SECTORS[biz.sector];
     if (sector) badges.push({ label: sector.name, color: accent });
     if (employees.length >= stats.maxEmployees) badges.push({ label: "Équipe au complet", color: "#43c59e" });
+    if (factory.complexLevel) {
+        badges.push({ label: `Complexe niv. ${factory.complexLevel}`, color: "#2ec4b6" });
+    }
+    if (factory.stars) {
+        badges.push({ label: `Usine délocalisée ×${factory.stars}`, color: "#f7c948" });
+    }
     drawBadges(ctx, badges, nx, 198, 620);
 
     // ---------- Rang et niveau de l'usine ----------

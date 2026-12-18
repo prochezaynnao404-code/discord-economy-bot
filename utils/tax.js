@@ -1,5 +1,7 @@
 const { Events } = require("discord.js");
 
+const { jointTax } = require("./marriage");
+
 /*
 ==================================================
 IMPÔT SUR LA FORTUNE
@@ -121,9 +123,21 @@ function nextDueTime(now = Date.now(), schedule = SCHEDULE) {
 const LAST_RUN_KEY = "wealthTax.lastRun";
 
 async function runWealthTax(client, economy, now = Date.now()) {
-    const result = economy.tax.collectWealthTax((wealth) => computeWealthTax(wealth).total, now);
+    // Avantage d'entreprise « Optimisation fiscale » : réduction pour le fondateur
+    const result = economy.tax.collectWealthTax(
+        (wealth, userId) => Math.floor(computeWealthTax(wealth).total * (1 - economy.business.taxDiscount(userId))),
+        now
+    );
+    // Comptes joints des mariés : imposés comme deux patrimoines (pas d'échappatoire)
+    const joint = economy.marriage.collectJointTax((balance) =>
+        jointTax(balance, (half) => computeWealthTax(half).total)
+    );
+    result.joint = joint;
     economy.setSetting(LAST_RUN_KEY, String(now));
-    console.log(`💸 Impôt sur la fortune : ${result.total} $ détruits, ${result.payers.length} contribuable(s)`);
+    console.log(
+        `💸 Impôt sur la fortune : ${result.total} $ détruits, ${result.payers.length} contribuable(s), ` +
+            `${joint.reduce((s, j) => s + j.amount, 0)} $ sur ${joint.length} compte(s) joint(s)`
+    );
 
     // Avis d'imposition en MP
     for (const payer of result.payers) {

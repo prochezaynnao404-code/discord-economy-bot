@@ -267,6 +267,103 @@
                 background: var(--panel-2);
                 color: var(--muted);
             }
+            .delocalize {
+                min-height: 44px;
+                padding: 8px 14px;
+                font-weight: 700;
+                background: linear-gradient(90deg, #f7c948, #f79a4b);
+                color: #2b1d05;
+            }
+
+            .choice {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+                gap: 8px;
+            }
+            .expand {
+                min-height: 44px;
+                padding: 8px 14px;
+                font-weight: 700;
+                background: linear-gradient(90deg, #43c59e, #2ec4b6);
+                color: #06231b;
+            }
+
+            /* ---------- Complexe ---------- */
+            .grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+                gap: 8px;
+            }
+            .card {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+                padding: 10px 12px;
+                border-radius: 10px;
+                background: var(--panel-2);
+                border: 2px solid transparent;
+            }
+            .card.warn {
+                border-color: var(--warn);
+            }
+            .card.locked {
+                opacity: 0.5;
+            }
+            .card .title {
+                font-weight: 700;
+            }
+            .card button {
+                min-height: 36px;
+                padding: 4px 10px;
+                background: var(--accent);
+                color: var(--on-accent);
+                font-weight: 700;
+            }
+            .card button:disabled {
+                background: var(--bg);
+                color: var(--muted);
+            }
+            .flow-up {
+                color: var(--ok);
+            }
+            .flow-down {
+                color: var(--err);
+            }
+
+            /* ---------- Commandes ---------- */
+            .contracts {
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+                gap: 8px;
+            }
+            .contract {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                padding: 12px;
+                border-radius: 10px;
+                background: var(--panel-2);
+                border: 2px solid transparent;
+            }
+            .contract.weekly {
+                border-color: var(--warn);
+            }
+            .contract.done {
+                opacity: 0.55;
+            }
+            .contract .title {
+                font-weight: 700;
+            }
+            .contract button {
+                min-height: 40px;
+                background: var(--accent);
+                color: var(--on-accent);
+                font-weight: 700;
+            }
+            .contract button:disabled {
+                background: var(--bg);
+                color: var(--muted);
+            }
 
             /* ---------- Machines ---------- */
             .toggle {
@@ -434,6 +531,12 @@
                     </div>
                     <div class="gauge"><div id="level-fill"></div></div>
                     <div class="sub" id="level-perk"></div>
+                    <div class="sub" id="prestige"></div>
+                    <div class="sub" id="next-perk" hidden></div>
+                    <div class="choice" id="choice" hidden>
+                        <button class="delocalize" id="delocalize">🌍 Délocaliser (+1 étoile)</button>
+                        <button class="expand" id="expand">🏗️ Investir dans le complexe</button>
+                    </div>
                 </section>
 
                 <section class="panel">
@@ -460,6 +563,35 @@
                     </div>
                 </div>
                 <div class="machines" id="machines"></div>
+            </section>
+
+            <section class="panel" id="complex" hidden>
+                <div class="row">
+                    <div>
+                        <h2 id="complex-title">🏗️ Complexe industriel</h2>
+                        <div class="sub" id="complex-info"></div>
+                    </div>
+                </div>
+                <div class="gauge"><div id="ship-fill"></div></div>
+                <div class="sub" id="ship-today"></div>
+                <button class="sell" id="ship-all"></button>
+                <h2>📦 Stock</h2>
+                <div class="grid" id="resources"></div>
+                <h2>🏭 Ateliers</h2>
+                <div class="sub">
+                    Chaque atelier prend ses ingrédients dans le stock. S'il en manque, il ralentit ; si l'entrepôt de
+                    ce qu'il fabrique est plein, il s'arrête. Équilibre la chaîne : les produits finis rapportent bien
+                    plus par unité expédiée.
+                </div>
+                <div class="grid" id="buildings"></div>
+            </section>
+
+            <section class="panel">
+                <div>
+                    <h2>📋 Commandes spéciales</h2>
+                    <div class="sub" id="contracts-hint"></div>
+                </div>
+                <div class="contracts" id="contracts"></div>
             </section>
 
             <section class="panel">
@@ -585,7 +717,10 @@
                     const logo = `${api}/logo?v=${state.iconVersion}`;
                     if ($("logo").getAttribute("src") !== logo) $("logo").src = logo;
 
-                    setText($("rates"), `${compact(state.perSecond)} / s · ${compact(state.perClick)} / clic`);
+                    const boost = state.boost
+                        ? ` · 🚀 ×${state.boost.mult} jusqu'à ${new Date(state.boost.until).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
+                        : "";
+                    setText($("rates"), `${compact(state.perSecond)} / s · ${compact(state.perClick)} / clic${boost}`);
                     setText(
                         $("team"),
                         state.mates
@@ -593,13 +728,55 @@
                             : "Enchaîne les clics pour monter à ×2. Chaque collègue actif ajoute +10 %."
                     );
 
-                    setText($("level"), `⭐ Niveau ${state.level.value}`);
+                    const { prestige } = state;
+                    setText(
+                        $("level"),
+                        `⭐ Niveau ${state.level.value}${prestige.stars ? ` · ${"🌟".repeat(prestige.stars)}` : ""}`
+                    );
                     setText(
                         $("level-perk"),
-                        state.level.next === null
-                            ? "Niveau maximum atteint !"
-                            : `Niveau suivant : jusqu'à ${money(state.level.nextCap)} de livraisons par jour`
+                        state.level.next !== null
+                            ? `Niveau suivant : jusqu'à ${money(state.level.nextCap)} de livraisons par jour`
+                            : prestige.next
+                              ? "Niveau maximum atteint ! Le fondateur peut délocaliser ou investir dans le complexe."
+                              : "Niveau maximum et toutes les étoiles : l'usine est au sommet !"
                     );
+                    const pct = (n) => `${Math.round(n * 100)} %`;
+                    const nextStar = prestige.next
+                        ? `Prochaine étoile : production ${times(prestige.next.production)}, plafond +${pct(prestige.next.capBonus)}, ` +
+                          `${compact(prestige.next.starter)} caisses de départ` +
+                          (prestige.next.unlocks.length ? `, débloque ${prestige.next.unlocks.join(", ")}` : "") +
+                          "."
+                        : "";
+                    setText(
+                        $("prestige"),
+                        (prestige.stars
+                            ? `🌟 ${prestige.stars} / ${prestige.max} étoiles : production ${times(prestige.production)}, ` +
+                              `plafond +${pct(prestige.capBonus)}. `
+                            : `🌍 Au niveau max, le fondateur choisit : délocaliser (une étoile) ou investir dans le complexe industriel. Dans les deux cas, l'usine repart de zéro. `) +
+                            nextStar
+                    );
+                    const { choice } = state;
+                    $("choice").hidden = !(state.canManage && (choice.delocalize || choice.expand));
+                    $("next-perk").hidden = !(choice.nextPerk && (choice.delocalize || choice.expand));
+                    if (choice.nextPerk) {
+                        setText(
+                            $("next-perk"),
+                            `🎖️ Les deux choix débloquent aussi un avantage pour l'entreprise : ${choice.nextPerk.emoji} ` +
+                                `${choice.nextPerk.name} (${choice.nextPerk.description}).`
+                        );
+                    }
+                    $("delocalize").hidden = !choice.delocalize;
+                    $("expand").hidden = !choice.expand;
+                    setText(
+                        $("expand"),
+                        choice.complexLevel
+                            ? `🏗️ Agrandir le complexe (niveau ${choice.complexLevel + 1})`
+                            : "🏗️ Construire le complexe industriel"
+                    );
+
+                    renderContracts();
+                    renderComplex();
 
                     const { sale } = state;
                     setText($("sale-price"), `${money(state.rules.price)} la caisse`);
@@ -628,11 +805,13 @@
                         const cost = m.costs[quantity];
                         setText(
                             parts.cost,
-                            cost !== null
-                                ? `📦 ${compact(cost)}${quantity > 1 ? ` les ${quantity}` : ""}`
-                                : m.costs[1] === null
-                                  ? "✅ Maximum"
-                                  : "Plus assez de place : essaie ×1"
+                            m.locked
+                                ? `🔒 Après ${m.stars} délocalisation${m.stars > 1 ? "s" : ""}`
+                                : cost !== null
+                                  ? `📦 ${compact(cost)}${quantity > 1 ? ` les ${quantity}` : ""}`
+                                  : m.costs[1] === null
+                                    ? "✅ Maximum"
+                                    : "Plus assez de place : essaie ×1"
                         );
                     }
 
@@ -653,6 +832,194 @@
                         items.push(li);
                     }
                     $("workers").replaceChildren(...items);
+                }
+
+                // ---------- Commandes ----------
+                let contractsKey = "";
+                const contractCards = new Map(); // slot -> éléments de la carte
+
+                function renderContracts() {
+                    setText(
+                        $("contracts-hint"),
+                        `Payées en caisses du stock, sans compter dans le plafond du jour. Nouvelles commandes chaque jour à minuit` +
+                            ` (celle de prestige chaque lundi). ${state.contractsDone} honorée(s) en tout.` +
+                            (state.canManage ? "" : " Seul le fondateur peut les honorer.")
+                    );
+                    const key = JSON.stringify(state.contracts.map((c) => [c.slot, c.period, c.done, c.crates]));
+                    if (key === contractsKey) return;
+                    contractsKey = key;
+                    contractCards.clear();
+                    const cards = state.contracts.map((c) => {
+                        const card = document.createElement("div");
+                        card.className = `contract${c.weekly ? " weekly" : ""}${c.done ? " done" : ""}`;
+                        const title = document.createElement("span");
+                        title.className = "title";
+                        title.textContent = `${c.emoji} ${c.name}`;
+                        const client = document.createElement("span");
+                        client.className = "sub";
+                        client.textContent = `Pour ${c.client} : 📦 ${compact(c.crates)} caisses`;
+                        const gauge = document.createElement("div");
+                        gauge.className = "gauge";
+                        const bar = document.createElement("div");
+                        gauge.append(bar);
+                        const reward = document.createElement("span");
+                        reward.className = "sub";
+                        reward.textContent = c.reward;
+                        card.append(title, client, gauge, reward);
+                        const parts = { card, bar, button: null };
+                        if (c.done) {
+                            const done = document.createElement("span");
+                            done.textContent = "✅ Honorée";
+                            card.append(done);
+                        } else if (state.canManage) {
+                            const button = document.createElement("button");
+                            button.textContent = "Livrer la commande";
+                            button.addEventListener("click", () => act({ type: "contract", slot: c.slot }));
+                            card.append(button);
+                            parts.button = button;
+                        }
+                        contractCards.set(c.slot, { ...parts, contract: c });
+                        return card;
+                    });
+                    if (!cards.length) {
+                        const empty = document.createElement("span");
+                        empty.className = "sub";
+                        empty.textContent = "Aucune commande pour l'instant.";
+                        cards.push(empty);
+                    }
+                    $("contracts").replaceChildren(...cards);
+                }
+
+                // ---------- Complexe industriel ----------
+                const resourceCards = new Map();
+                const buildingCards = new Map();
+
+                function makeCard(container, keys, onClick) {
+                    const card = document.createElement("div");
+                    card.className = "card";
+                    const parts = { card };
+                    for (const key of keys) {
+                        parts[key] = document.createElement("span");
+                        parts[key].className = key === "title" ? "title" : "sub";
+                        card.append(parts[key]);
+                    }
+                    if (onClick) {
+                        parts.button = document.createElement("button");
+                        parts.button.addEventListener("click", onClick);
+                        card.append(parts.button);
+                    }
+                    container.append(card);
+                    return parts;
+                }
+
+                const rate = (n) => {
+                    const abs = Math.abs(n);
+                    if (abs < 1e-9) return "équilibré";
+                    const text = abs >= 0.1 ? `${compact(abs)} / s` : `${compact(abs * 3600)} / h`;
+                    return `${n > 0 ? "+" : "−"}${text}`;
+                };
+
+                function renderComplex() {
+                    const c = state.complex;
+                    $("complex").hidden = !c;
+                    if (!c) return;
+                    setText($("complex-title"), `🏗️ Complexe industriel · niveau ${c.level} / ${c.maxLevel}`);
+                    setText(
+                        $("complex-info"),
+                        `Vitesse ${times(c.speed)}${c.employees ? ` (dont +${c.employees * 5} % grâce aux ${c.employees} employé(s))` : ""}` +
+                            ` · entrepôt : ${count(c.storage)} par ressource · ${money(c.shippedTotal)} gagnés en tout`
+                    );
+                    fill("ship-fill", c.shipping.shippedToday / c.shipping.cap);
+                    setText(
+                        $("ship-today"),
+                        `Expéditions du jour : ${count(c.shipping.shippedToday)} / ${count(c.shipping.cap)} unités · remis à zéro à minuit`
+                    );
+                    $("ship-all").hidden = !state.canManage;
+                    const value = (() => {
+                        let left = c.shipping.left;
+                        let total = 0;
+                        for (const r of [...c.resources].sort((a, b) => b.value - a.value)) {
+                            const units = Math.min(left, Math.floor(r.amount));
+                            left -= units;
+                            total += units * r.value;
+                        }
+                        return total;
+                    })();
+                    $("ship-all").disabled = value <= 0;
+                    setText(
+                        $("ship-all"),
+                        c.shipping.left <= 0
+                            ? "Limite d'expédition du jour atteinte"
+                            : `🚚 Tout expédier (les plus chers d'abord) : ${money(value)}`
+                    );
+
+                    for (const r of c.resources) {
+                        if (!resourceCards.has(r.id)) {
+                            resourceCards.set(
+                                r.id,
+                                makeCard($("resources"), ["title", "amount", "flow"], () =>
+                                    act({ type: "ship", resource: r.id })
+                                )
+                            );
+                        }
+                        const p = resourceCards.get(r.id);
+                        p.card.classList.toggle("warn", r.full);
+                        setText(p.title, `${r.emoji} ${r.name} · ${money(r.value)}`);
+                        setText(
+                            p.amount,
+                            `${count(r.amount)} / ${count(c.storage)}${r.full ? " · entrepôt plein !" : ""}`
+                        );
+                        setText(p.flow, `Chaîne : ${rate(r.flow)}`);
+                        p.flow.className = r.flow > 1e-9 ? "sub flow-up" : r.flow < -1e-9 ? "sub flow-down" : "sub";
+                        p.button.hidden = !state.canManage;
+                        const units = Math.min(c.shipping.left, Math.floor(r.amount));
+                        p.button.disabled = units <= 0;
+                        setText(
+                            p.button,
+                            units > 0 ? `Expédier ${count(units)} (${money(units * r.value)})` : "Rien à expédier"
+                        );
+                    }
+
+                    for (const b of c.buildings) {
+                        if (!buildingCards.has(b.type)) {
+                            buildingCards.set(
+                                b.type,
+                                makeCard($("buildings"), ["title", "recipe", "state", "cost"], () =>
+                                    act({ type: "build", building: b.type })
+                                )
+                            );
+                        }
+                        const p = buildingCards.get(b.type);
+                        p.card.classList.toggle("locked", b.locked);
+                        p.card.classList.toggle(
+                            "warn",
+                            !b.locked && b.owned > 0 && (b.efficiency < 0.999 || b.outputFull)
+                        );
+                        setText(p.title, `${b.emoji} ${b.name} × ${b.owned}`);
+                        setText(p.recipe, `${b.recipe} · ${compact(b.perSecond)} cycle(s) / s chacun`);
+                        setText(
+                            p.state,
+                            b.locked
+                                ? `🔒 Complexe niveau ${b.level}`
+                                : !b.owned
+                                  ? "Pas encore construit"
+                                  : b.outputFull
+                                    ? "⛔ Arrêté : entrepôt plein, expédie ou transforme"
+                                    : b.efficiency < 0.999
+                                      ? `⚠️ Rendement ${Math.round(b.efficiency * 100)} % : manque de ${b.missing}`
+                                      : "✅ Tourne à plein régime"
+                        );
+                        setText(
+                            p.cost,
+                            b.cost
+                                ? `Prix : ${money(b.cost.money)}` +
+                                      b.cost.parts.map((x) => ` + ${count(x.n)} ${x.emoji}`).join("")
+                                : "✅ Maximum"
+                        );
+                        p.button.hidden = !state.canManage || b.locked;
+                        p.button.disabled = !b.cost;
+                        setText(p.button, b.owned ? "Construire un de plus" : "Construire");
+                    }
                 }
 
                 // Ce qui bouge en continu
@@ -685,10 +1052,16 @@
                     for (const m of state.machines) {
                         const { card } = machineCards.get(m.type);
                         const cost = m.costs[quantity];
-                        const ready = cost !== null && crates >= cost;
+                        const ready = !m.locked && cost !== null && crates >= cost;
                         card.classList.toggle("ready", ready);
                         // Pas « disabled » : le bouton garderait mal le focus au clavier entre deux achats
                         card.setAttribute("aria-disabled", String(!ready));
+                    }
+
+                    for (const { bar, button, contract } of contractCards.values()) {
+                        const ratio = contract.done ? 1 : crates / contract.crates;
+                        bar.style.transform = `scaleX(${Math.max(0, Math.min(1, ratio))})`;
+                        if (button) button.disabled = ratio < 1;
                     }
                 }
 
@@ -751,6 +1124,10 @@
                     inFlight = { clicks: 0, crates: 0 };
                 }
 
+                const titlesNote = (data) =>
+                    (data.perk ? ` 🎖️ Nouvel avantage : ${data.perk.emoji} ${data.perk.name} !` : "") +
+                    (data.titles?.length ? ` 🎉 Nouveau titre : ${data.titles.join(", ")}` : "");
+
                 // Achat ou livraison : les clics en attente partent d'abord, pour que le stock soit à jour
                 let acting = false;
                 async function act(body) {
@@ -762,7 +1139,21 @@
                         if (expired) return;
                         if (!data) toast("📡 Le bot ne répond pas. Vérifie l'état à la reconnexion.");
                         else if (data.error) toast(`❌ ${data.error}`);
-                        else if (data.sold) {
+                        else if (data.complexLevel) {
+                            toast(
+                                (data.complexLevel === 1
+                                    ? "🏗️ Complexe industriel construit !"
+                                    : `🏗️ Complexe agrandi : niveau ${data.complexLevel} !`) + titlesNote(data)
+                            );
+                        } else if (data.shipped) {
+                            toast(
+                                `🚚 ${count(data.shipped.units)} unité(s) expédiée(s) : ${money(data.shipped.value)} au coffre !${titlesNote(data)}`
+                            );
+                        } else if (data.stars) {
+                            toast(`🌍 Usine délocalisée ! ${"🌟".repeat(data.stars)}${titlesNote(data)}`);
+                        } else if (data.contract) {
+                            toast(`📋 ${data.contract.name} honorée ! ${data.contract.reward}${titlesNote(data)}`);
+                        } else if (data.sold) {
                             toast(
                                 `🚚 ${count(data.sold.crates)} caisse(s) : ${money(data.sold.vault)} au coffre` +
                                     (data.sold.payouts.length
@@ -822,6 +1213,23 @@
                 press.addEventListener("contextmenu", (e) => e.preventDefault());
 
                 $("sell").addEventListener("click", () => act({ type: "sell" }));
+                $("delocalize").addEventListener("click", () => {
+                    const ok = confirm(
+                        "Délocaliser l'usine ?\n\nLes caisses, les machines et le niveau repartent de zéro (le complexe industriel n'est pas touché). " +
+                            "Les caisses pas encore livrées sont perdues, avec la part en attente des employés : livre d'abord ce que tu peux.\n\n" +
+                            "En échange : une étoile 🌟 pour toujours."
+                    );
+                    if (ok) act({ type: "delocalize" });
+                });
+                $("expand").addEventListener("click", () => {
+                    const ok = confirm(
+                        "Investir dans le complexe industriel ?\n\nL'usine à clics repart de zéro (caisses, machines, niveau), " +
+                            "sans gagner d'étoile. Les caisses pas encore livrées sont perdues, avec la part en attente des employés.\n\n" +
+                            "En échange : le complexe est construit, ou gagne un niveau (nouveaux ateliers, vitesse, stockage, expéditions)."
+                    );
+                    if (ok) act({ type: "expand" });
+                });
+                $("ship-all").addEventListener("click", () => act({ type: "ship" }));
                 $("quantities").addEventListener("click", (e) => {
                     const button = e.target.closest("button");
                     if (!button || !state) return;

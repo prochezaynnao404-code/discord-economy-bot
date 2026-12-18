@@ -20,12 +20,15 @@ const {
     monthKey,
     monthLabel,
     nextMonthStart,
-    employeeOfMonthPrize
+    employeeOfMonthPrize,
+    PERKS,
+    workBonus
 } = require("../utils/business");
 const { LIMITS, SECTORS, PALETTE, embedColor, parseColor, cleanText, importIcon } = require("../utils/businessProfile");
 const { businessIcon, renderBusinessCard } = require("../utils/businessRender");
 const { openFactoryPanel } = require("../utils/factoryPanel");
 const { FACTORY } = require("../utils/factory");
+const { BRANCHES, RESEARCH, researchCost, researchDuration, effectText } = require("../utils/research");
 
 const ts = (ms, style = "R") => `<t:${Math.floor(ms / 1000)}:${style}>`;
 const NO_PINGS = { parse: [] };
@@ -85,7 +88,10 @@ function homePage(view, wallet) {
                 (passive >= stats.storageMax
                     ? " — ⚠️ **coffre plein**, encaisse pour ne rien perdre !"
                     : ` — plein ${ts(Date.now() + fullIn)}`) +
-                `\nCoffre (employés + livraisons de l'usine) : ${money(biz.vault)}`
+                `\nCoffre (employés + livraisons de l'usine) : ${money(biz.vault)}` +
+                (biz.autoCollectedAt
+                    ? `\n⏰ Dernier encaissement automatique : ${money(biz.autoCollected)} ${ts(biz.autoCollectedAt)}`
+                    : "")
         )
         .addFields(
             {
@@ -121,10 +127,16 @@ function homePage(view, wallet) {
             disabled: collectable <= 0
         }),
         btn("biz:factory", "Usine", ButtonStyle.Primary, { emoji: "🏭" }),
+        btn("biz:nav:perks", `Avantages (${view.perks.unlocked.length}/${PERKS.length})`, ButtonStyle.Secondary, {
+            emoji: "🎖️"
+        }),
         btn("biz:profile", "Profil", ButtonStyle.Secondary, { emoji: "🪪" }),
         btn("biz:refresh", "Actualiser", ButtonStyle.Secondary, { emoji: "🔄" })
     );
-    return { embeds: [embed], components: [navRow("home"), actions] };
+    const more = new ActionRowBuilder().addComponents(
+        btn("biz:nav:research", "Recherche", ButtonStyle.Secondary, { emoji: "🔬" })
+    );
+    return { embeds: [embed], components: [navRow("home"), actions, more] };
 }
 
 function upgradesPage(view, wallet) {
@@ -219,7 +231,7 @@ async function staffPage(view, client, confirm) {
                 "\n\n**Pourquoi recruter ?**\n" +
                 `• Chaque employé ajoute **+${Math.round(BUSINESS.EMPLOYEE_BONUS * 100)} %** au revenu passif\n` +
                 `• À chaque \`/work\`, **${Math.round(BUSINESS.WORK_SHARE * 100)} %** de son salaire est versé en plus dans ton coffre\n` +
-                `• L'employé touche **+${Math.round(BUSINESS.WORK_BONUS * 100)} %** de salaire et peut devenir employé du mois`
+                `• L'employé touche **+${Math.round(workBonus(view.perks.rank) * 100)} %** de salaire et peut devenir employé du mois`
         );
 
     const rows = [navRow("staff")];
@@ -302,6 +314,74 @@ function eotmPage(economy, view) {
     return { embeds: [embed], components: [navRow("eotm")] };
 }
 
+function perksPage(economy, view) {
+    const { biz, perks } = view;
+    const stars = economy.factory.getFactory(biz.id)?.stars ?? 0;
+    const complexLevel = economy.complex.levelOf(biz.id);
+    const lines = PERKS.map((p) => {
+        const head = `${p.emoji} **${p.name}** — rang ${p.rank}`;
+        return p.rank <= perks.rank ? `✅ ${head}\n└ ${p.description}` : `🔒 ${head}\n└ ${p.description}`;
+    });
+    const embed = new EmbedBuilder()
+        .setTitle(`🎖️ Avantages — ${biz.name}`)
+        .setColor("Gold")
+        .setDescription(
+            `**Rang ${perks.rank}** : ${stars} étoile(s) d'usine + complexe niveau ${complexLevel}.\n` +
+                "Chaque fois que l'usine atteint le niveau max, délocaliser **ou** investir dans le complexe " +
+                "fait monter le rang d'un cran et débloque l'avantage suivant.\n\n" +
+                lines.join("\n")
+        )
+        .setFooter({
+            text: perks.next
+                ? `Prochain avantage : ${perks.next.name} (rang ${perks.next.rank})`
+                : "Tous les avantages sont débloqués !"
+        });
+    return { embeds: [embed], components: [navRow("perks")] };
+}
+
+function researchPage(economy, view, wallet) {
+    const { biz } = view;
+    const { levels, active } = economy.research.view(biz.id);
+    const hasComplex = economy.complex.levelOf(biz.id) > 0;
+    const lines = Object.entries(BRANCHES).map(([id, b]) => {
+        const level = levels[id];
+        const cost = researchCost(id, level);
+        const head = `${b.emoji} **${b.name}** — niv. ${level}/${RESEARCH.MAX_LEVEL}${level ? ` (${effectText(id, level)})` : ""}`;
+        let next;
+        if (active?.branch === id) next = `🔬 niveau ${active.level} en cours, fini ${ts(active.endsAt)}`;
+        else if (cost === null) next = "✅ Recherche terminée";
+        else if (b.complex && !hasComplex) next = "🔒 Il faut un complexe industriel (choix au niveau max de l'usine)";
+        else
+            next = `Niv. ${level + 1} : ${effectText(id, 1)} de plus — ${money(cost)}, ${Math.round(researchDuration(level) / HOUR)} h`;
+        return `${head}\n└ ${next}`;
+    });
+    const embed = new EmbedBuilder()
+        .setTitle(`🔬 Recherche — ${biz.name}`)
+        .setColor("Purple")
+        .setDescription(
+            "Des améliorations **permanentes**, payées de ta poche (l'argent est détruit). " +
+                "Une seule recherche à la fois ; chaque niveau coûte 3 fois plus que le précédent.\n\n" +
+                lines.join("\n")
+        )
+        .setFooter({ text: `Portefeuille : ${money(wallet)}` });
+
+    const buttons = Object.entries(BRANCHES).map(([id, b]) => {
+        const cost = researchCost(id, levels[id]);
+        return btn(`biz:research:${id}`, cost === null ? `${b.name} MAX` : money(cost), ButtonStyle.Primary, {
+            emoji: b.emoji,
+            disabled: cost === null || !!active || (b.complex && !hasComplex) || cost > wallet
+        });
+    });
+    return {
+        embeds: [embed],
+        components: [
+            navRow("research"),
+            new ActionRowBuilder().addComponents(buttons.slice(0, 3)),
+            new ActionRowBuilder().addComponents(buttons.slice(3))
+        ]
+    };
+}
+
 async function renderOwner(interaction, page, confirm) {
     const economy = interaction.client.economy;
     const biz = economy.business.getBusinessByOwner(interaction.user.id);
@@ -314,6 +394,8 @@ async function renderOwner(interaction, page, confirm) {
     if (page === "bots") return botsPage(view, wallet, confirm);
     if (page === "staff") return staffPage(view, interaction.client, confirm);
     if (page === "eotm") return eotmPage(economy, view);
+    if (page === "perks") return perksPage(economy, view);
+    if (page === "research") return researchPage(economy, view, wallet);
     return homePage(view, wallet);
 }
 
@@ -354,7 +436,7 @@ async function sendJobOffer(source, ownerId, target, { followUp = false } = {}) 
                 .setDescription(
                     `${target}, **${biz.name}** (patron : <@${ownerId}>) te propose un emploi !\n\n` +
                         (biz.salary ? `• **${money(biz.salary)} / jour** de salaire 💵\n` : "") +
-                        `• **+${Math.round(BUSINESS.WORK_BONUS * 100)} %** de salaire sur \`/work\`\n` +
+                        `• **+${Math.round(workBonus(view.perks.rank) * 100)} %** de salaire sur \`/work\`\n` +
                         `• **${Math.round(FACTORY.WORKER_SHARE * 100)} %** des livraisons de l'usine, selon tes caisses fabriquées 🏭\n` +
                         "• Une prime si tu deviens **employé du mois** 🏆\n" +
                         `• Revenu de l'entreprise : ${money(view.stats.hourly)} / h`
@@ -514,7 +596,7 @@ async function profileMessage(client, biz) {
         rank: economy.business.businessRank(biz.id),
         stats,
         employees,
-        factory: economy.factory.getFactory(biz.id)
+        factory: { ...economy.factory.getFactory(biz.id), complexLevel: economy.complex.levelOf(biz.id) }
     });
 
     const embed = new EmbedBuilder()
@@ -1021,10 +1103,22 @@ module.exports = {
 
                 if (action === "nav") {
                     page = arg;
+                } else if (action === "research") {
+                    const result = economy.research.start(userId, arg);
+                    const b = BRANCHES[arg];
+                    notice = {
+                        ok: `🔬 Recherche **${b.name}** niveau ${result.level} lancée pour ${money(result.cost)} : fin ${ts(result.endsAt)}.`,
+                        busy: "❌ Une recherche est déjà en cours.",
+                        max: "❌ Cette recherche est au niveau maximum.",
+                        locked: "❌ Il faut d'abord construire le complexe industriel.",
+                        money: `❌ Il te faut ${money(result.cost)} en poche.`,
+                        none: "❌ Tu n'as plus d'entreprise."
+                    }[result.status];
                 } else if (action === "collect") {
                     const result = economy.business.collectBusiness(userId);
                     notice = result?.amount
-                        ? `💰 Tu as encaissé **${money(result.amount)}** (passif ${money(result.passive)} + coffre ${money(result.vault)}).`
+                        ? `💰 Tu as encaissé **${money(result.amount)}** (passif ${money(result.passive)} + coffre ${money(result.vault)})` +
+                          (result.toBank ? ", versés directement en banque 🏦." : ".")
                         : "Rien à encaisser pour l'instant.";
                 } else if (action === "up") {
                     const biz = economy.business.getBusinessByOwner(userId);

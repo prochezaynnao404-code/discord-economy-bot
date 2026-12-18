@@ -29,7 +29,7 @@ test("encaisser verse le passif + les parts employés, puis remet à zéro", () 
     const now = t0 + HOUR;
     const expectedPassive = Math.floor(BUSINESS.BASE_INCOME * (1 + BUSINESS.EMPLOYEE_BONUS));
     const r = eco.business.collectBusiness("boss", now);
-    assert.deepStrictEqual(r, { amount: expectedPassive + 500, passive: expectedPassive, vault: 500 });
+    assert.deepStrictEqual(r, { amount: expectedPassive + 500, passive: expectedPassive, vault: 500, toBank: false });
     assert.strictEqual(eco.getUser("boss").money, before + r.amount);
     assert.strictEqual(eco.business.collectBusiness("boss", now).amount, 0);
     assert.strictEqual(eco.business.getBusiness(biz.id).totalEarned, r.amount);

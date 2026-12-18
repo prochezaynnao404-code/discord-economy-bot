@@ -9,6 +9,10 @@ USINE (jeu de clics de l'entreprise)
 - Cadence : cliquer sans s'arrêter monte jusqu'à ×2
 - Équipe : +10 % par collègue actif au même moment
 - Le plafond de livraison par jour protège l'économie ; il monte avec le niveau
+- Délocalisation (prestige) : au niveau max, le patron repart de zéro contre une étoile
+  (production et plafond de livraison augmentés pour toujours, machines exclusives)
+- Commandes spéciales : chaque jour, des contrats qui consomment des caisses contre
+  des récompenses limitées (argent au coffre, potions, production accélérée)
 Ce fichier ne contient que les règles : la base est dans utils/db/factory.js.
 ==================================================
 */
@@ -35,6 +39,14 @@ const FACTORY = {
     TEAM_WINDOW: 10 * 1000
 };
 
+// Délocalisation : bonus permanents par étoile
+const PRESTIGE = {
+    MAX_STARS: 10,
+    PRODUCTION: 0.25, // +25 % de production (clics et machines) par étoile
+    CAP: 0.1, // +10 % de plafond de livraison par étoile
+    STARTER_CRATES: 50_000 // caisses offertes au redémarrage, par étoile
+};
+
 const QUANTITIES = [1, 10];
 
 // click : caisses par clic ; rate : caisses par seconde (par exemplaire)
@@ -47,7 +59,10 @@ const MACHINES = {
     camion: { emoji: "🚚", name: "Flotte de camions", cost: 120_000, rate: 400 },
     entrepot: { emoji: "🏬", name: "Entrepôt automatisé", cost: 1_500_000, rate: 3_000 },
     port: { emoji: "🚢", name: "Port de fret", cost: 20_000_000, rate: 25_000 },
-    orbite: { emoji: "🛰️", name: "Plateforme orbitale", cost: 300_000_000, rate: 220_000 }
+    orbite: { emoji: "🛰️", name: "Plateforme orbitale", cost: 300_000_000, rate: 220_000 },
+    // Réservées aux usines délocalisées (stars : étoiles nécessaires)
+    lune: { emoji: "🌕", name: "Usine lunaire", cost: 5_000_000_000, rate: 2_000_000, stars: 1 },
+    temporel: { emoji: "⏳", name: "Réacteur temporel", cost: 100_000_000_000, rate: 20_000_000, stars: 3 }
 };
 
 const isMachine = (type) => Object.hasOwn(MACHINES, type);
@@ -84,7 +99,14 @@ function factoryLevel(produced) {
     return level;
 }
 
-const dailyCap = (level) => FACTORY.DAILY_BASE + (level - 1) * FACTORY.DAILY_PER_LEVEL;
+const dailyCap = (level, stars = 0) =>
+    Math.round((FACTORY.DAILY_BASE + (level - 1) * FACTORY.DAILY_PER_LEVEL) * (1 + stars * PRESTIGE.CAP));
+
+// Multiplicateur de production des étoiles
+const starMultiplier = (stars) => 1 + stars * PRESTIGE.PRODUCTION;
+
+// Étoiles nécessaires pour acheter une machine
+const machineStars = (type) => MACHINES[type]?.stars || 0;
 
 // Jour au format "2026-11-30" (heure de Paris) : le plafond de livraison repart à zéro à minuit
 function dayKey(ms = Date.now()) {
@@ -94,6 +116,102 @@ function dayKey(ms = Date.now()) {
         month: "2-digit",
         day: "2-digit"
     }).format(new Date(ms));
+}
+
+// Lundi de la semaine au format "2026-11-30" (heure de Paris) : la commande de prestige change chaque lundi
+function weekKey(ms = Date.now()) {
+    const [year, month, day] = dayKey(ms).split("-").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+    return date.toISOString().slice(0, 10);
+}
+
+/*
+---------- Commandes spéciales ----------
+Trois commandes par jour (et une de prestige par semaine, au niveau max ou après une délocalisation).
+La quantité demandée correspond à `seconds` de production de l'usine au moment où la commande arrive.
+Récompenses : money (part du plafond de livraison du jour, versée au coffre), potions (au patron),
+boost (production multipliée pendant un temps).
+*/
+const CONTRACT_CLICKS = 5; // clics par seconde comptés dans la production estimée d'une usine
+const CONTRACT_MIN_RATE = 5; // caisses par seconde au minimum (usine sans machine)
+
+const CONTRACTS = {
+    petite: { emoji: "📦", name: "Petite commande", seconds: 20 * 60, money: 0.1 },
+    moyenne: { emoji: "🚛", name: "Commande moyenne", seconds: 60 * 60, boost: { mult: 2, ms: 60 * 60 * 1000 } },
+    grosse: { emoji: "🏗️", name: "Grosse commande", seconds: 3 * 60 * 60, money: 0.25, potions: 1 },
+    prestige: {
+        emoji: "🌟",
+        name: "Commande de prestige",
+        seconds: 12 * 60 * 60,
+        money: 0.5,
+        potions: 2,
+        boost: { mult: 3, ms: 2 * 60 * 60 * 1000 },
+        weekly: true
+    }
+};
+
+const CLIENTS = [
+    "la mairie",
+    "un festival de musique",
+    "le chantier naval",
+    "une chaîne de supermarchés",
+    "un parc d'attractions",
+    "une agence spatiale",
+    "un collectionneur excentrique",
+    "l'hôpital régional",
+    "une équipe de foot",
+    "un studio de cinéma",
+    "le casino du coin",
+    "une star de la télé"
+];
+
+const isContract = (slot) => Object.hasOwn(CONTRACTS, slot);
+
+// La commande de prestige n'apparaît qu'au niveau max ou après un premier choix
+// (`stars` : étoiles + niveau du complexe)
+const contractUnlocked = (slot, level, stars) => !CONTRACTS[slot].weekly || level >= FACTORY.LEVEL_MAX || stars > 0;
+
+const contractPeriod = (slot, ms = Date.now()) => (CONTRACTS[slot].weekly ? weekKey(ms) : dayKey(ms));
+
+// Arrondi vers le haut à 2 chiffres significatifs (12 345 -> 13 000)
+function roundUp(n) {
+    if (n < 100) return Math.ceil(n);
+    const unit = 10 ** (Math.floor(Math.log10(n)) - 1);
+    return Math.ceil(n / unit) * unit;
+}
+
+// Petit nombre pseudo-aléatoire stable : même client pour une même commande
+function stableIndex(text, size) {
+    let h = 2166136261;
+    for (const c of text) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+    return (h >>> 0) % size;
+}
+
+// Commande à créer pour une usine (perSecond / perClick : avec les étoiles, sans boost temporaire)
+function makeContract(slot, { businessId, perSecond, perClick, level, stars }, ms = Date.now()) {
+    const c = CONTRACTS[slot];
+    const period = contractPeriod(slot, ms);
+    const rate = Math.max(CONTRACT_MIN_RATE, perSecond + perClick * CONTRACT_CLICKS);
+    return {
+        slot,
+        period,
+        client: CLIENTS[stableIndex(`${businessId}|${slot}|${period}`, CLIENTS.length)],
+        crates: roundUp(rate * c.seconds),
+        money: c.money ? Math.round((dailyCap(level, stars) * c.money) / 100) * 100 : 0,
+        potions: c.potions || 0,
+        boostMult: c.boost?.mult || 0,
+        boostMs: c.boost?.ms || 0
+    };
+}
+
+// « 💰 52 500 $ au coffre · 🧪 1 potion du temps · 🚀 ×2 pendant 1 h »
+function contractReward({ money, potions, boostMult, boostMs }) {
+    const parts = [];
+    if (money) parts.push(`💰 ${money.toLocaleString("fr-FR")} $ au coffre`);
+    if (potions) parts.push(`🧪 ${potions} potion${potions > 1 ? "s" : ""} du temps`);
+    if (boostMult) parts.push(`🚀 production ×${boostMult} pendant ${Math.round(boostMs / 3_600_000)} h`);
+    return parts.join(" · ");
 }
 
 // 1234567 -> "1,23 M" (les caisses montent vite)
@@ -161,6 +279,8 @@ class ClickTracker {
 
 module.exports = {
     FACTORY,
+    PRESTIGE,
+    CONTRACTS,
     MACHINES,
     QUANTITIES,
     isMachine,
@@ -170,7 +290,15 @@ module.exports = {
     levelThreshold,
     factoryLevel,
     dailyCap,
+    starMultiplier,
+    machineStars,
     dayKey,
+    weekKey,
+    isContract,
+    contractUnlocked,
+    contractPeriod,
+    makeContract,
+    contractReward,
     compact,
     ClickTracker
 };

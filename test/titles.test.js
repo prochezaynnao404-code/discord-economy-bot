@@ -6,7 +6,7 @@ const { TITLES, TITLE_BY_ID, syncTitles, equippedTitle, progressOf, titleContext
 
 test("les identifiants de titres sont uniques et chaque titre a une condition ou un prix", () => {
     assert.strictEqual(new Set(TITLES.map((t) => t.id)).size, TITLES.length);
-    for (const t of TITLES) assert.ok(t.goal || t.price, t.id);
+    for (const t of TITLES) assert.ok(t.goal || t.price || t.auction, t.id);
 });
 
 test("syncTitles débloque une seule fois et garde le titre même si la condition disparaît", () => {

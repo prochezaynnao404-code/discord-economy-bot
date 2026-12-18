@@ -28,6 +28,9 @@ const CATEGORIES = {
     crime: "🦹 Crime",
     art: "🎨 Art",
     noel: "🎄 Noël",
+    monument: "🗽 Monument",
+    mariage: "💍 Mariage",
+    encheres: "🔨 Enchères",
     boutique: "🛒 Boutique"
 };
 
@@ -204,6 +207,60 @@ const TITLES = [
         hint: "Être élu employé du mois 3 fois",
         goal: 3,
         value: (c) => c.awards
+    },
+    {
+        id: "fournisseur",
+        name: "Fournisseur officiel",
+        rarity: "rare",
+        category: "entreprise",
+        hint: "Honorer 25 commandes spéciales à l'usine",
+        goal: 25,
+        value: (c) => c.contractsDone
+    },
+    {
+        id: "delocalise",
+        name: "Délocalisateur",
+        rarity: "epique",
+        category: "entreprise",
+        hint: "Délocaliser son usine (gagner une étoile)",
+        goal: 1,
+        value: (c) => c.factoryStars
+    },
+    {
+        id: "baronindustrie",
+        name: "Baron de l'industrie",
+        rarity: "legendaire",
+        category: "entreprise",
+        hint: "Atteindre 5 étoiles d'usine",
+        goal: 5,
+        value: (c) => c.factoryStars
+    },
+    {
+        id: "capitaine",
+        name: "Capitaine d'industrie",
+        rarity: "epique",
+        category: "entreprise",
+        hint: "Construire un complexe industriel (choix au niveau max de l'usine)",
+        goal: 1,
+        value: (c) => c.complexLevel
+    },
+    {
+        id: "automobile",
+        name: "Roi de l'automobile",
+        rarity: "legendaire",
+        category: "entreprise",
+        hint: "Expédier 1 000 voitures depuis le complexe",
+        goal: 1000,
+        value: (c) => c.carsShipped
+    },
+    {
+        id: "tycoon",
+        name: "Tycoon intergalactique",
+        rarity: "mythique",
+        category: "entreprise",
+        hint: "Atteindre 10 étoiles d'usine",
+        goal: 10,
+        value: (c) => c.factoryStars
     },
 
     // Bar
@@ -443,6 +500,98 @@ const TITLES = [
         value: (c) => c.adventBest
     },
 
+    // Mariage (/mariage)
+    {
+        id: "jeunesmaries",
+        name: "Jeune marié·e",
+        rarity: "rare",
+        category: "mariage",
+        hint: "Se marier",
+        goal: 1,
+        value: (c) => (c.married ? 1 : 0)
+    },
+    {
+        id: "noces",
+        name: "Noces de coton",
+        rarity: "epique",
+        category: "mariage",
+        hint: "Rester marié·e 30 jours",
+        goal: 30,
+        value: (c) => c.marriedDays
+    },
+    {
+        id: "ameternelle",
+        name: "Âme sœur",
+        rarity: "legendaire",
+        category: "mariage",
+        hint: "Rester marié·e 365 jours",
+        goal: 365,
+        value: (c) => c.marriedDays
+    },
+
+    // Monument du serveur (/monument)
+    {
+        id: "mecene",
+        name: "Mécène",
+        rarity: "rare",
+        category: "monument",
+        hint: "Donner 10 000 000 $ au monument du serveur",
+        goal: 10 * M,
+        value: (c) => c.donated
+    },
+    {
+        id: "batisseur",
+        name: "Bâtisseur",
+        rarity: "epique",
+        category: "monument",
+        hint: "Donner 100 000 000 $ au monument du serveur",
+        goal: 100 * M,
+        value: (c) => c.donated
+    },
+    {
+        id: "bienfaiteur",
+        name: "Bienfaiteur du serveur",
+        rarity: "legendaire",
+        category: "monument",
+        hint: "Donner 1 000 000 000 $ au monument du serveur",
+        goal: 1000 * M,
+        value: (c) => c.donated
+    },
+    {
+        id: "architecte",
+        name: "Grand architecte",
+        rarity: "mythique",
+        category: "monument",
+        hint: "Être le plus gros donateur d'un monument terminé",
+        goal: 1,
+        value: (c) => c.architect
+    },
+
+    // Enchères (/encheres) : gagner des ventes, et les lots exclusifs (uniques sur le serveur)
+    {
+        id: "adjuge",
+        name: "Adjugé, vendu !",
+        rarity: "epique",
+        category: "encheres",
+        hint: "Remporter une enchère hebdomadaire",
+        goal: 1,
+        value: (c) => c.auctionsWon
+    },
+    {
+        id: "collectionneur",
+        name: "Grand collectionneur",
+        rarity: "legendaire",
+        category: "encheres",
+        hint: "Remporter 5 enchères hebdomadaires",
+        goal: 5,
+        value: (c) => c.auctionsWon
+    },
+    { id: "pharaon", name: "Pharaon", rarity: "mythique", category: "encheres", auction: true },
+    { id: "tsar", name: "Tsar", rarity: "mythique", category: "encheres", auction: true },
+    { id: "maharadja", name: "Maharadja", rarity: "mythique", category: "encheres", auction: true },
+    { id: "doge", name: "Doge de Venise", rarity: "mythique", category: "encheres", auction: true },
+    { id: "roisoleil", name: "Roi-Soleil", rarity: "mythique", category: "encheres", auction: true },
+
     // Boutique
     { id: "baron", name: "Baron", rarity: "rare", category: "boutique", price: 10 * M },
     { id: "comte", name: "Comte", rarity: "epique", category: "boutique", price: 50 * M },
@@ -457,6 +606,7 @@ function titleContext(economy, userId) {
     const user = economy.getUser(userId);
     const business = economy.business.getBusinessByOwner(userId);
     const games = economy.getGameStats(userId);
+    const factory = business ? economy.factory.getFactory(business.id) : null;
     return {
         bank: user.bank,
         wealth: user.money + user.bank,
@@ -469,6 +619,10 @@ function titleContext(economy, userId) {
         business,
         botCount: business ? economy.business.getBusinessView(business.id).stats.botCount : 0,
         awards: economy.business.countEmployeeAwards(userId),
+        factoryStars: factory?.stars ?? 0,
+        contractsDone: factory?.contractsDone ?? 0,
+        complexLevel: business ? economy.complex.levelOf(business.id) : 0,
+        carsShipped: (business && economy.complex.getComplex(business.id)?.carsShipped) || 0,
         drinks: user.drinks,
         drinksOffered: user.drinksOffered,
         gameWins: games.reduce((sum, g) => sum + g.wins, 0),
@@ -486,7 +640,12 @@ function titleContext(economy, userId) {
         likes: economy.drawing.likesReceived(userId),
         drawGuesses: user.drawGuesses,
         drawBest: user.drawBest,
-        adventBest: economy.advent.adventBest(userId)
+        adventBest: economy.advent.adventBest(userId),
+        donated: user.donated,
+        architect: economy.monument.architectCount(userId),
+        auctionsWon: user.auctionsWon,
+        married: !!economy.marriage.get(userId),
+        marriedDays: economy.marriage.marriedDays(userId)
     };
 }
 

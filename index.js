@@ -12,6 +12,8 @@ const { startAntiNuke } = require("./security/antiNuke");
 const { startWealthTax } = require("./utils/tax");
 const { startEmployeeOfMonth, startPayroll } = require("./utils/business");
 const { startLoanCollector } = require("./utils/loans");
+const { startAuctions } = require("./utils/auction");
+const { startRoleRentals } = require("./utils/styleRoles");
 const { startWelcome } = require("./utils/welcome");
 const { startRandomEvents } = require("./utils/randomEvents");
 const { startTournaments } = require("./utils/tournament");
@@ -130,6 +132,13 @@ startPayroll(client, economy);
 // =========================
 
 startLoanCollector(client, economy);
+
+// =========================
+// ENCHÈRES (fin le dimanche à 20 h) ET RÔLES COLORÉS LOUÉS (toutes les minutes)
+// =========================
+
+startAuctions(client, economy);
+startRoleRentals(client, economy);
 
 // =========================
 // ARRIVÉES ET DÉPARTS (messages, image, rôle automatique)

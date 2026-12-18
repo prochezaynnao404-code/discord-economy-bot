@@ -75,9 +75,112 @@ function text(ctx, value, x, y, { size = 24, color = "#ffffff", align = "left", 
     ctx.textAlign = "left";
 }
 
-function drawBackground(ctx, avatar, accent) {
+// Générateur pseudo-aléatoire fixe : un fond est identique à chaque affichage
+function seeded(seed) {
+    let s = seed;
+    return () => {
+        s = (s * 1664525 + 1013904223) % 4294967296;
+        return s / 4294967296;
+    };
+}
+
+// Fond acheté avec /style : dégradé + motif
+function drawTheme(ctx, theme, w, h) {
+    const [from, to, detail] = theme.colors;
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, from);
+    grad.addColorStop(1, to);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    const rand = seeded(theme.name.length * 7919);
+    ctx.save();
+    if (theme.pattern === "stars") {
+        for (let i = 0; i < 160; i++) {
+            ctx.globalAlpha = 0.25 + rand() * 0.75;
+            ctx.fillStyle = detail;
+            ctx.beginPath();
+            ctx.arc(rand() * w, rand() * h, rand() * 1.8 + 0.4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    } else if (theme.pattern === "waves") {
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 7; i++) {
+            ctx.globalAlpha = 0.08 + i * 0.03;
+            ctx.strokeStyle = detail;
+            ctx.beginPath();
+            const base = h * (0.2 + i * 0.1);
+            for (let x = 0; x <= w; x += 20) {
+                const y = base + Math.sin(x / 140 + i) * 40 + Math.sin(x / 57 + i * 2) * 12;
+                if (x === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+        }
+    } else if (theme.pattern === "sun") {
+        const sun = ctx.createRadialGradient(w * 0.8, h * 0.95, 0, w * 0.8, h * 0.95, h * 0.9);
+        sun.addColorStop(0, detail);
+        sun.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = sun;
+        ctx.fillRect(0, 0, w, h);
+    } else if (theme.pattern === "grid") {
+        ctx.strokeStyle = detail;
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.18;
+        for (let x = 0; x <= w; x += 48) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, h);
+            ctx.stroke();
+        }
+        for (let y = 0; y <= h; y += 48) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(w, y);
+            ctx.stroke();
+        }
+    } else if (theme.pattern === "stripes") {
+        ctx.fillStyle = detail;
+        ctx.globalAlpha = 0.1;
+        for (let x = -h; x < w; x += 90) {
+            ctx.beginPath();
+            ctx.moveTo(x, h);
+            ctx.lineTo(x + 40, h);
+            ctx.lineTo(x + 40 + h, 0);
+            ctx.lineTo(x + h, 0);
+            ctx.fill();
+        }
+    } else if (theme.pattern === "facets") {
+        ctx.strokeStyle = detail;
+        ctx.lineWidth = 1.2;
+        const points = Array.from({ length: 40 }, () => [rand() * w, rand() * h]);
+        for (const [x, y] of points) {
+            const near = points
+                .map((p) => [p, Math.hypot(p[0] - x, p[1] - y)])
+                .sort((a, b) => a[1] - b[1])
+                .slice(1, 4);
+            for (const [[px, py]] of near) {
+                ctx.globalAlpha = 0.12 + rand() * 0.2;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(px, py);
+                ctx.stroke();
+            }
+        }
+    }
+    ctx.restore();
+}
+
+function drawBackground(ctx, avatar, accent, theme = null) {
     ctx.fillStyle = "#0b1020";
     ctx.fillRect(0, 0, W, H);
+
+    if (theme) {
+        drawTheme(ctx, theme, W, H);
+        roundRect(ctx, 24, 24, W - 48, H - 48, 30, "rgba(12, 16, 30, 0.5)", rgba(theme.colors[2], 0.25));
+        return;
+    }
 
     // Avatar en fond, très flouté
     if (avatar) {
@@ -265,7 +368,7 @@ async function renderProfile(data) {
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext("2d");
 
-    drawBackground(ctx, avatar, accent);
+    drawBackground(ctx, avatar, accent, data.theme);
 
     // ---------- En-tête ----------
     const ax = PAD + 92;
@@ -349,8 +452,33 @@ async function renderProfile(data) {
     return canvas.encode("png");
 }
 
+// Aperçu d'un fond pour /style : fond, panneau et pastille de couleur
+async function renderThemePreview(theme, accent, label) {
+    const w = 600;
+    const h = 220;
+    const canvas = createCanvas(w, h);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#0b1020";
+    ctx.fillRect(0, 0, w, h);
+    if (theme) drawTheme(ctx, theme, w, h);
+    roundRect(ctx, 16, 16, w - 32, h - 32, 22, "rgba(12, 16, 30, 0.6)", theme ? rgba(theme.colors[2], 0.25) : null);
+    ctx.save();
+    ctx.shadowColor = rgba(accent, 0.8);
+    ctx.shadowBlur = 24;
+    ctx.beginPath();
+    ctx.arc(100, h / 2, 50, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+    text(ctx, label, 180, h / 2 - 6, { size: 30, max: w - 210 });
+    roundRect(ctx, 180, h / 2 + 16, w - 220, 16, 8, "rgba(255, 255, 255, 0.08)");
+    roundRect(ctx, 180, h / 2 + 16, (w - 220) * 0.6, 16, 8, accent);
+    return canvas.encode("png");
+}
+
 module.exports = {
     renderProfile,
+    renderThemePreview,
     // Réutilisés par la carte d'entreprise (utils/businessRender.js)
     getIcons,
     nf,

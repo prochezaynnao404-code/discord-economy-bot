@@ -3,6 +3,7 @@ const { Events } = require("discord.js");
 const { ECONOMY } = require("../config");
 const { zonedToUtc } = require("./tax");
 const { dayKey } = require("./factory");
+const { researchBonus } = require("./research");
 
 /*
 ==================================================
@@ -15,6 +16,8 @@ ENTREPRISES
   « employé du mois » et touche une prime
 - Salaire fixe choisi par le patron, versé chaque jour à minuit
   (heure de Paris) depuis le coffre puis le revenu passif
+- Avantages : chaque choix au niveau max de l'usine (délocalisation ou complexe)
+  fait monter le rang de l'entreprise, et chaque rang débloque un avantage
 ==================================================
 */
 
@@ -76,6 +79,72 @@ const BOTS = {
     ia: { emoji: "🧠", name: "IA quantique", cost: 8_000_000, income: 32_000 }
 };
 
+/*
+---------- Avantages (rang = étoiles de l'usine + niveau du complexe) ----------
+Débloqués dans l'ordre, quel que soit le choix fait au niveau max de l'usine.
+*/
+const PERKS = [
+    {
+        id: "banque",
+        emoji: "🏦",
+        name: "Virement direct",
+        description: "L'argent encaissé arrive directement en banque, hors de portée des amendes"
+    },
+    {
+        id: "auto",
+        emoji: "⏰",
+        name: "Encaissement automatique",
+        description: "Chaque nuit après les salaires, tout est encaissé pour toi (la paie du lendemain reste au coffre)"
+    },
+    { id: "entrepot", emoji: "📦", name: "Grand entrepôt", description: "+12 h de stockage du revenu passif" },
+    {
+        id: "prime",
+        emoji: "💼",
+        name: "Prime d'entreprise",
+        description: "+10 % de salaire en plus sur /work pour tes employés"
+    },
+    { id: "annexe", emoji: "🏢", name: "Bureaux annexes", description: "+2 places d'employé" },
+    { id: "robotique", emoji: "🤖", name: "Atelier robotique", description: "+2 emplacements de robot" },
+    { id: "marque", emoji: "📣", name: "Marque reconnue", description: "+20 % de revenu passif" },
+    {
+        id: "fiscal",
+        emoji: "🧾",
+        name: "Optimisation fiscale",
+        description: "−25 % d'impôt sur la fortune pour le fondateur"
+    },
+    {
+        id: "eotm",
+        emoji: "🏆",
+        name: "Employé du mois en or",
+        description: "Prime de l'employé du mois doublée (payée par la maison)"
+    },
+    { id: "holding", emoji: "💎", name: "Holding", description: "+30 % de revenu passif en plus" }
+].map((p, i) => ({ ...p, rank: i + 1 }));
+
+const PERK_EFFECTS = {
+    entrepotHours: 12,
+    primeBonus: 0.1,
+    annexeSlots: 2,
+    robotiqueSlots: 2,
+    marque: 0.2,
+    fiscal: 0.25,
+    eotm: 2,
+    holding: 0.3
+};
+
+const PERK_BY_ID = Object.fromEntries(PERKS.map((p) => [p.id, p]));
+
+// L'entreprise de ce rang a-t-elle l'avantage `id` ?
+const hasPerk = (rank, id) => rank >= PERK_BY_ID[id].rank;
+
+// Avantages débloqués et prochain avantage
+function perksOf(rank) {
+    return { rank, unlocked: PERKS.filter((p) => p.rank <= rank), next: PERKS.find((p) => p.rank > rank) || null };
+}
+
+// Bonus de salaire /work d'un employé de cette entreprise
+const workBonus = (rank) => BUSINESS.WORK_BONUS + (hasPerk(rank, "prime") ? PERK_EFFECTS.primeBonus : 0);
+
 const HOUR = 60 * 60 * 1000;
 
 function upgradeCost(key, level) {
@@ -84,13 +153,24 @@ function upgradeCost(key, level) {
     return Math.round((u.baseCost * u.growth ** level) / 1000) * 1000;
 }
 
-// Statistiques dérivées d'une entreprise (niveaux d'amélioration, robots, nb d'employés)
-function businessStats(biz, bots = {}, employeeCount = 0) {
-    const botIncome = Object.entries(bots).reduce((sum, [type, n]) => sum + (BOTS[type]?.income || 0) * n, 0);
+// Statistiques dérivées d'une entreprise (niveaux d'amélioration, robots, nb d'employés, rang des avantages)
+// research : niveaux de recherche ({ gestion, robots, … })
+function businessStats(biz, bots = {}, employeeCount = 0, rank = 0, research = {}) {
+    const botIncome = Math.floor(
+        Object.entries(bots).reduce((sum, [type, n]) => sum + (BOTS[type]?.income || 0) * n, 0) *
+            researchBonus(research, "robots")
+    );
     const botCount = Object.values(bots).reduce((a, b) => a + b, 0);
-    const multiplier = (1 + biz.marketing * 0.15) * (1 + employeeCount * BUSINESS.EMPLOYEE_BONUS);
+    const brand =
+        1 + (hasPerk(rank, "marque") ? PERK_EFFECTS.marque : 0) + (hasPerk(rank, "holding") ? PERK_EFFECTS.holding : 0);
+    const multiplier =
+        (1 + biz.marketing * 0.15) *
+        (1 + employeeCount * BUSINESS.EMPLOYEE_BONUS) *
+        brand *
+        researchBonus(research, "gestion");
     const hourly = Math.floor((BUSINESS.BASE_INCOME + botIncome) * multiplier);
-    const storageHours = BUSINESS.BASE_STORAGE_HOURS + biz.coffre * 6;
+    const storageHours =
+        BUSINESS.BASE_STORAGE_HOURS + biz.coffre * 6 + (hasPerk(rank, "entrepot") ? PERK_EFFECTS.entrepotHours : 0);
     return {
         hourly,
         multiplier,
@@ -98,8 +178,12 @@ function businessStats(biz, bots = {}, employeeCount = 0) {
         botCount,
         storageHours,
         storageMax: hourly * storageHours,
-        maxEmployees: BUSINESS.BASE_EMPLOYEES + biz.bureaux * 2,
-        maxBots: BUSINESS.BASE_BOT_SLOTS + biz.automatisation * 2
+        maxEmployees:
+            BUSINESS.BASE_EMPLOYEES + biz.bureaux * 2 + (hasPerk(rank, "annexe") ? PERK_EFFECTS.annexeSlots : 0),
+        maxBots:
+            BUSINESS.BASE_BOT_SLOTS +
+            biz.automatisation * 2 +
+            (hasPerk(rank, "robotique") ? PERK_EFFECTS.robotiqueSlots : 0)
     };
 }
 
@@ -180,6 +264,9 @@ const LAST_PAYROLL_KEY = "business.payroll.lastDay";
 
 async function runPayroll(client, economy, now = Date.now()) {
     const results = economy.business.runPayroll(now);
+    // Avantage « Encaissement automatique » : juste après les salaires
+    const collected = economy.business.autoCollect(now);
+    console.log(`⏰ Encaissement automatique : ${collected.length} entreprise(s)`);
     const unpaidCount = results.reduce((sum, r) => sum + r.unpaid.length, 0);
     console.log(`💵 Salaires : ${results.length} entreprise(s), ${unpaidCount} salaire(s) impayé(s)`);
     const dm = async (id, content) => {
@@ -253,6 +340,11 @@ function startEmployeeOfMonth(client, economy) {
 
 module.exports = {
     BUSINESS,
+    PERKS,
+    PERK_EFFECTS,
+    hasPerk,
+    perksOf,
+    workBonus,
     UPGRADES,
     BOTS,
     HOUR,
