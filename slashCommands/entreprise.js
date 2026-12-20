@@ -263,7 +263,8 @@ async function staffPage(view, client, confirm) {
         rows.push(
             new ActionRowBuilder().addComponents(
                 btn(`biz:fireok:${confirm.arg}`, `Confirmer le licenciement de ${confirm.label}`, ButtonStyle.Danger),
-                btn("biz:nav:staff", "Annuler")
+                // Identifiant distinct du bouton "Employés" de la barre : Discord refuse les doublons
+                btn("biz:nav:staff:cancel", "Annuler")
             )
         );
     }
