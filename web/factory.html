@@ -720,7 +720,8 @@
                     const boost = state.boost
                         ? ` · 🚀 ×${state.boost.mult} jusqu'à ${new Date(state.boost.until).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
                         : "";
-                    setText($("rates"), `${compact(state.perSecond)} / s · ${compact(state.perClick)} / clic${boost}`);
+                    const ownerBoost = state.ownerBoost ? ` · 🏭 +${Math.round(state.ownerBoost * 100)} %` : "";
+                    setText($("rates"), `${compact(state.perSecond)} / s · ${compact(state.perClick)} / clic${boost}${ownerBoost}`);
                     setText(
                         $("team"),
                         state.mates

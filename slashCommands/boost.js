@@ -9,7 +9,7 @@ const { EFFECTS, EVERYONE } = require("../utils/db/boosts");
 ==================================================
 /boost : réservé aux admins du bot (ADMIN_IDS)
 Donne des boosts temporaires à un membre ou à tout le monde :
-💰 argent · ✨ XP · ⚔️ dégâts au boss · 🍀 chance
+💰 argent · ✨ XP · ⚔️ dégâts au boss · 🍀 chance · 🏭 usine
 ==================================================
 */
 
@@ -19,7 +19,8 @@ const EXPLAIN = {
     gains: "argent gagné (messages, vocal, /work…)",
     xp: "XP gagnée",
     degats: "dégâts infligés au boss",
-    chance: "chance de relancer un tirage perdant (casino, coffre) et de faire des critiques au boss"
+    chance: "chance de relancer un tirage perdant (casino, coffre) et de faire des critiques au boss",
+    usine: "production de l'usine de son entreprise (machines et clics)"
 };
 
 const pct = (v) => `+${Math.round(v * 100)} %`;
@@ -33,7 +34,7 @@ function boostLine(b, now) {
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("boost")
-        .setDescription("[Propriétaire] Donner des boosts d'argent, d'XP, de dégâts ou de chance")
+        .setDescription("[Propriétaire] Donner des boosts d'argent, d'XP, de dégâts, de chance ou d'usine")
         .setDefaultMemberPermissions(0)
         .setDMPermission(false)
         .addSubcommand((s) =>

@@ -64,7 +64,8 @@ function panelEmbed(economy, biz) {
                 name: "⚙️ Production",
                 value:
                     `${compact(f.perSecond)} / s\n${compact(f.perClick)} / clic` +
-                    (f.boost ? `\n🚀 ×${f.boost.mult} jusqu'à <t:${Math.floor(f.boost.until / 1000)}:t>` : ""),
+                    (f.boost ? `\n🚀 ×${f.boost.mult} jusqu'à <t:${Math.floor(f.boost.until / 1000)}:t>` : "") +
+                    (f.ownerBoost ? `\n🏭 Boost +${Math.round(f.ownerBoost * 100)} %` : ""),
                 inline: true
             },
             {

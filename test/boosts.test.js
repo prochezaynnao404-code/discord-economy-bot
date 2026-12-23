@@ -103,3 +103,33 @@ test("chance : plus de critiques et de butin au boss", () => {
         { cristal: 1 }
     );
 });
+
+test("boosts : usine du fondateur, seulement pendant le boost", () => {
+    const { FACTORY } = require("../utils/factory");
+    assert.ok(FACTORY.OFFLINE_MS >= 2 * HOUR);
+    const eco = new Economy(":memory:");
+    const T0 = 10 * HOUR;
+    eco.addMoney("boss", 10_000);
+    eco.business.createBusiness("boss", "Corp", 1000, T0);
+    const { id } = eco.business.getBusinessByOwner("boss");
+    eco.db.prepare("INSERT INTO factory_machines (businessId, type, amount) VALUES (?, 'bras', 10)").run(id);
+    eco.factory.produce(id, "boss", 1, 1, T0); // crée l'usine à T0
+    const base = eco.factory.getFactory(id, T0);
+    assert.strictEqual(base.ownerBoost, 0);
+
+    // +100 % pendant 1 h, donné 30 min après : rien de rétroactif
+    eco.boosts.give("boss", "usine", 1, HOUR, "owner", T0 + HOUR / 2);
+    const during = eco.factory.getFactory(id, T0 + HOUR);
+    assert.strictEqual(during.ownerBoost, 1);
+    assert.strictEqual(during.perSecond, base.perSecond * 2);
+    assert.strictEqual(during.perClick, base.perClick * 2);
+    assert.strictEqual(during.steady.perSecond, base.perSecond);
+    const after = eco.factory.getFactory(id, T0 + 2 * HOUR);
+    assert.strictEqual(after.crates, base.crates + base.perSecond * (7200 + 3600));
+    assert.strictEqual(after.perSecond, base.perSecond);
+
+    // Le boost global compte aussi, plafonné avec le boost personnel
+    eco.boosts.give(EVERYONE, "usine", 10, HOUR, "owner", T0);
+    eco.boosts.give("boss", "usine", 10, HOUR, "owner", T0);
+    assert.strictEqual(eco.factory.getFactory(id, T0 + 1).ownerBoost, 10);
+});

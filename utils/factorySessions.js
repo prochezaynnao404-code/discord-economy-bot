@@ -131,6 +131,7 @@ function factoryView({ economy, businessId, userId, userName }, now = Date.now()
                     : null
         },
         boost: f.boost,
+        ownerBoost: f.ownerBoost,
         choice: {
             delocalize: f.canDelocalize,
             expand: f.canExpand,

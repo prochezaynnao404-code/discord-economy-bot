@@ -8,7 +8,7 @@ const { boostLine, EXPLAIN } = require("./boost");
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("mesboosts")
-        .setDescription("Voir tes boosts actifs (argent, XP, dégâts, chance)")
+        .setDescription("Voir tes boosts actifs (argent, XP, dégâts, chance, usine)")
         .addUserOption((o) => o.setName("membre").setDescription("Voir les boosts d'un autre membre")),
 
     async execute(interaction) {

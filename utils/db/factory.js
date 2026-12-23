@@ -92,7 +92,8 @@ class FactoryRepo {
 
     // État de l'usine, production automatique comprise (lecture seule). null si l'entreprise n'existe plus.
     getFactory(businessId, now = Date.now()) {
-        if (!this.db.prepare("SELECT 1 FROM businesses WHERE id = ?").get(businessId)) return null;
+        const business = this.db.prepare("SELECT ownerId FROM businesses WHERE id = ?").get(businessId);
+        if (!business) return null;
         const row = this.db.prepare("SELECT * FROM factories WHERE businessId = ?").get(businessId) || {
             crates: 0,
             produced: 0,
@@ -122,8 +123,15 @@ class FactoryRepo {
         const boosted = now < row.boostUntil;
         const boost = boosted ? row.boostMult : 1;
         const elapsed = Math.min(FACTORY.OFFLINE_MS, Math.max(0, now - row.lastTick));
-        const boostedMs = Math.max(0, Math.min(now, row.boostUntil) - (now - elapsed));
-        const made = (steady.perSecond * (elapsed + boostedMs * (row.boostMult - 1))) / 1000;
+        const from = now - elapsed;
+        // Temps « équivalent » entre a et b avec le boost des commandes (×boostMult jusqu'à boostUntil)
+        const contractMs = (a, b) =>
+            Math.max(0, b - a) + Math.max(0, Math.min(b, row.boostUntil) - a) * (row.boostMult - 1);
+        // Boost 🏭 Usine du fondateur (/boost) : +value en plus, cumulé avec celui des commandes
+        const ownerWindows = this.users.boosts?.windows(business.ownerId, "usine", from, now) || [];
+        const ownerMs = ownerWindows.reduce((s, w) => s + w.value * contractMs(w.start, w.end), 0);
+        const made = (steady.perSecond * (contractMs(from, now) + ownerMs)) / 1000;
+        const ownerBoost = this.users.boosts?.total(business.ownerId, "usine", now) || 0;
         const crates = row.crates + made;
         const produced = row.produced + made;
         const level = factoryLevel(produced);
@@ -133,15 +141,16 @@ class FactoryRepo {
         const sellable = Math.min(Math.floor(crates), Math.floor(left / FACTORY.CRATE_PRICE));
         return {
             machines,
-            perSecond: steady.perSecond * boost,
-            perClick: steady.perClick * boost,
-            steady, // production hors boost temporaire
+            perSecond: steady.perSecond * boost * (1 + ownerBoost),
+            perClick: steady.perClick * boost * (1 + ownerBoost),
+            steady, // production hors boosts temporaires
             crates,
             produced,
             level,
             stars,
             starMultiplier: starMultiplier(stars),
             boost: boosted ? { mult: row.boostMult, until: row.boostUntil } : null,
+            ownerBoost, // boost 🏭 Usine donné au fondateur (0.5 = +50 %)
             canDelocalize: level >= FACTORY.LEVEL_MAX && stars < PRESTIGE.MAX_STARS,
             canExpand: level >= FACTORY.LEVEL_MAX && (this.users.complex?.levelOf(businessId) ?? 0) < COMPLEX.MAX_LEVEL,
             contractsDone: row.contractsDone,
