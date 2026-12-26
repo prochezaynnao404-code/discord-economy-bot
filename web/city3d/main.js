@@ -16,6 +16,13 @@ Si l'affichage est lent, la qualité baisse toute seule.
 
 const SHADOW_SIZE = 3072;
 const SPARKS = 220;
+// Fluidité, en ms : durée d'une image
+const IDLE_FRAME = 15;
+const SLOW_FRAME = 22;
+const HOPELESS_FRAME = 90;
+const CHECK_EVERY = 600;
+const PAUSE = 1500; // au-delà, la page était en arrière-plan
+const MAX_LEVEL = 5;
 const FIREWORK_COLORS = ["#ffb52e", "#ff3d5a", "#39b8ff", "#a659ff", "#3dea78", "#ffe9b8"];
 const linear = (hex) => rgb(hex).map((v) => (v / 255) ** 2.2);
 
@@ -278,7 +285,7 @@ function sunLight(n) {
     return { uSunDir: dir.map((v) => v / l), uSunCol: color };
 }
 
-function start(gl, canvas, { onSelect, onHover }) {
+function start(gl, canvas, { onSelect, onHover, onLost }) {
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const programs = {
         scene: createProgram(gl, glsl.sceneVS, glsl.sceneFS),
@@ -317,6 +324,7 @@ function start(gl, canvas, { onSelect, onHover }) {
     let clock = 0;
     let born = null; // début de l'apparition de la ville
     let [ratio, level, slow, frames] = [1, 0, 0, 0];
+    let stopped = false;
 
     // Bâtiment touché en premier par un rayon
     function pick(ray) {
@@ -424,16 +432,27 @@ function start(gl, canvas, { onSelect, onHover }) {
         screen = createScreen(gl, w, h);
     }
 
-    // Baisse la qualité si l'appareil n'arrive pas à suivre
+    // Baisse la qualité si l'appareil n'arrive pas à suivre, vite s'il en est loin.
+    // Encore très lent au plus bas : la page reprend son dessin en 2D
     function adapt(ms) {
-        if (document.hidden || ms > 400) return;
+        if (document.hidden || ms > PAUSE) return;
         slow += ms;
-        if (++frames < 45) return;
-        if (slow / frames > 27 && level < 5) {
-            level++;
-            ratio *= 0.8;
-        }
+        frames++;
+        if (slow < CHECK_EVERY) return;
+        const average = slow / frames;
         [slow, frames] = [0, 0];
+        if (average < SLOW_FRAME) return;
+        if (level >= MAX_LEVEL) {
+            if (average > HOPELESS_FRAME) giveUp();
+            return;
+        }
+        const steps = Math.min(MAX_LEVEL - level, average > SLOW_FRAME * 2 ? 2 : 1);
+        level += steps;
+        ratio *= 0.8 ** steps;
+    }
+    function giveUp() {
+        stopped = true;
+        onLost();
     }
 
     function drawObjects(program, common) {
@@ -558,17 +577,24 @@ function start(gl, canvas, { onSelect, onHover }) {
     }
 
     let last = performance.now();
+    let lastCall = last;
     let tick = 0;
     let shadowMatrix = null;
     function frame(now) {
+        if (stopped) return;
         requestAnimationFrame(frame);
+        const interval = now - lastCall;
+        lastCall = now;
         const ms = now - last;
+        // Vue au repos : inutile d'occuper toute la carte graphique d'un écran rapide
+        if (camera.idle && !bursts.length && ms < IDLE_FRAME) return;
         last = now;
         if (!city || gl.isContextLost() || !canvas.clientWidth) return;
         const dt = Math.min(0.1, ms / 1000);
         clock += dt;
         born ??= clock;
-        if (clock - born > 4) adapt(ms);
+        if (clock - born > 1) adapt(interval);
+        if (stopped) return;
         resize();
         const step = calm ? 1 : dt * 0.55;
         night += Math.max(-step, Math.min(step, nightGoal - night));

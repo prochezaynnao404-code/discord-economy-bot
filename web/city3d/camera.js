@@ -9,6 +9,9 @@ Les mouvements rejoignent leur but en douceur.
 
 const FOV = 0.44;
 const [PITCH_MIN, PITCH_MAX] = [0.24, 1.45];
+// Vitesse à laquelle la vue rejoint son but : collée à la main, ou en douceur pour un trajet (« Aller chez moi »)
+const [FOLLOW_HAND, FOLLOW_TRIP] = [30, 6];
+const IDLE_AFTER = 1500; // ms sans geste avant de considérer la vue au repos
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 function multiply(a, b) {
@@ -133,6 +136,17 @@ function createCamera(canvas, { calm, onClick, onHover }) {
     const now = { ...goal, yaw: goal.yaw - 0.9, pitch: 1.05, dist: 110 };
     let limits = { center: [0, 0], radius: 12, points: [] };
     let touched = false;
+    let follow = FOLLOW_TRIP;
+    let lastGesture = 0;
+    const byHand = () => {
+        touched = true;
+        follow = FOLLOW_HAND;
+        lastGesture = performance.now();
+    };
+    const trip = () => {
+        follow = FOLLOW_TRIP;
+        lastGesture = performance.now();
+    };
 
     const aspect = () => Math.max(0.2, canvas.clientWidth / Math.max(1, canvas.clientHeight));
 
@@ -146,6 +160,7 @@ function createCamera(canvas, { calm, onClick, onHover }) {
         });
         goal.dist = fitDistance(goal, aspect(), limits.points);
         touched = false;
+        trip();
     }
 
     // Point du sol sous le pointeur
@@ -174,19 +189,19 @@ function createCamera(canvas, { calm, onClick, onHover }) {
         const k = 1 - next / goal.dist;
         if (point) move(goal.x + (point[0] - goal.x) * k, goal.y + (point[1] - goal.y) * k);
         goal.dist = next;
-        touched = true;
+        byHand();
     }
     function turn(dx, dy) {
         goal.yaw -= dx;
         goal.pitch = clamp(goal.pitch + dy, PITCH_MIN, PITCH_MAX);
-        touched = true;
+        byHand();
     }
     function pan(dx, dy) {
         const k = (goal.dist * Math.tan(FOV / 2) * 2) / Math.max(1, canvas.clientHeight);
         const [c, s] = [Math.cos(goal.yaw), Math.sin(goal.yaw)];
         const depth = (dy * k) / Math.max(0.35, Math.sin(goal.pitch));
         move(goal.x + s * dx * k - c * depth, goal.y - c * dx * k - s * depth);
-        touched = true;
+        byHand();
     }
 
     const pointers = new Map();
@@ -267,12 +282,16 @@ function createCamera(canvas, { calm, onClick, onHover }) {
                 pitch: clamp(goal.pitch, 0.35, 0.75)
             });
             touched = true;
+            trip();
         },
         get touched() {
             return touched;
         },
+        get idle() {
+            return !pointers.size && performance.now() - lastGesture > IDLE_AFTER;
+        },
         update(dt, time) {
-            const k = calm ? 1 : 1 - Math.exp(-dt * 4.5);
+            const k = calm ? 1 : 1 - Math.exp(-dt * follow);
             for (const key of Object.keys(goal)) now[key] += (goal[key] - now[key]) * k;
             // Léger balancement tant que personne n'a touché à la vue
             const sway = calm || touched ? 0 : Math.sin(time * 0.12) * dt * 0.012;
