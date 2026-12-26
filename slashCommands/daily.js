@@ -11,7 +11,7 @@ module.exports = {
     async execute(interaction) {
         const economy = interaction.client.economy;
         const { level } = economy.getUser(interaction.user.id);
-        const monument = economy.monument.bonus().total; // bonus du monument du serveur
+        const monument = economy.monument.bonusFor(interaction.user.id).total; // bonus de 7 jours et bonus à vie
         const result = economy.claimDaily(interaction.user.id, {
             reward: ECONOMY.DAILY_REWARD,
             streakMax: ECONOMY.DAILY_STREAK_MAX,

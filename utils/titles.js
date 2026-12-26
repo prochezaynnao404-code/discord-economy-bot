@@ -27,6 +27,7 @@ const CATEGORIES = {
     travail: "💼 Travail",
     crime: "🦹 Crime",
     art: "🎨 Art",
+    nouvelan: "🎆 Nouvel An",
     noel: "🎄 Noël",
     monument: "🗽 Monument",
     mariage: "💍 Mariage",
@@ -37,6 +38,7 @@ const CATEGORIES = {
 const M = 1_000_000;
 
 // goal : objectif ; value(ctx) : progression actuelle
+// retired : ne s'obtient plus, affiché seulement à ceux qui l'ont
 const TITLES = [
     // Économie
     {
@@ -480,7 +482,64 @@ const TITLES = [
         value: (c) => c.drawBest
     },
 
-    // Noël
+    // Nouvel An (/nouvelan)
+    {
+        id: "minuit",
+        name: "Premier de l'An",
+        rarity: "rare",
+        category: "nouvelan",
+        hint: "Trinquer avec le serveur le 1er janvier",
+        goal: 1,
+        value: (c) => c.toasts
+    },
+    {
+        id: "fetard",
+        name: "Fêtard",
+        rarity: "epique",
+        category: "nouvelan",
+        hint: "Recevoir 4 étrennes au même Nouvel An",
+        goal: 4,
+        value: (c) => c.newYearGifts
+    },
+    {
+        id: "grandmillesime",
+        name: "Grand Millésime",
+        rarity: "legendaire",
+        category: "nouvelan",
+        hint: "Recevoir les 7 étrennes du même Nouvel An",
+        goal: 7,
+        value: (c) => c.newYearGifts
+    },
+
+    {
+        id: "roiconfetti",
+        name: "Roi du Confetti",
+        rarity: "epique",
+        category: "nouvelan",
+        hint: "Dépenser 120 confettis au même Nouvel An",
+        goal: 120,
+        value: (c) => c.confettiSpent
+    },
+    {
+        id: "resolu",
+        name: "Résolu",
+        rarity: "legendaire",
+        category: "nouvelan",
+        hint: "Tenir les 4 résolutions du même Nouvel An",
+        goal: 4,
+        value: (c) => c.resolutionsKept
+    },
+    {
+        id: "veinard",
+        name: "Veinard de l'An",
+        rarity: "mythique",
+        category: "nouvelan",
+        hint: "Gagner la tombola du Nouvel An",
+        goal: 1,
+        value: (c) => c.tombolaWins
+    },
+
+    // Noël (ancien calendrier de l'Avent)
     {
         id: "lutin",
         name: "Lutin de Noël",
@@ -488,7 +547,8 @@ const TITLES = [
         category: "noel",
         hint: "Ouvrir 12 cases du calendrier de l'Avent la même année",
         goal: 12,
-        value: (c) => c.adventBest
+        value: (c) => c.adventBest,
+        retired: true
     },
     {
         id: "perenoel",
@@ -497,7 +557,8 @@ const TITLES = [
         category: "noel",
         hint: "Ouvrir les 24 cases du calendrier de l'Avent la même année",
         goal: 24,
-        value: (c) => c.adventBest
+        value: (c) => c.adventBest,
+        retired: true
     },
 
     // Mariage (/mariage)
@@ -556,6 +617,42 @@ const TITLES = [
         hint: "Donner 1 000 000 000 $ au monument du serveur",
         goal: 1000 * M,
         value: (c) => c.donated
+    },
+    {
+        id: "bonvoisin",
+        name: "Bon voisin",
+        rarity: "commun",
+        category: "monument",
+        hint: "Donner au monument 3 jours de suite, même un peu",
+        goal: 3,
+        value: (c) => c.giftStreak
+    },
+    {
+        id: "fidele",
+        name: "Fidèle du chantier",
+        rarity: "rare",
+        category: "monument",
+        hint: "Donner au monument 7 jours de suite, même un peu",
+        goal: 7,
+        value: (c) => c.giftStreak
+    },
+    {
+        id: "coeurville",
+        name: "Cœur de la ville",
+        rarity: "epique",
+        category: "monument",
+        hint: "Donner au monument 30 jours de suite, même un peu",
+        goal: 30,
+        value: (c) => c.giftStreak
+    },
+    {
+        id: "pilierville",
+        name: "Pilier de la ville",
+        rarity: "legendaire",
+        category: "monument",
+        hint: "Donner au monument 100 jours de suite, même un peu",
+        goal: 100,
+        value: (c) => c.giftStreak
     },
     {
         id: "architecte",
@@ -640,8 +737,11 @@ function titleContext(economy, userId) {
         likes: economy.drawing.likesReceived(userId),
         drawGuesses: user.drawGuesses,
         drawBest: user.drawBest,
-        adventBest: economy.advent.adventBest(userId),
+        toasts: economy.newYear.toastCount(userId),
+        newYearGifts: economy.newYear.bestGifts(userId),
+        ...economy.newYear.titleStats(userId),
         donated: user.donated,
+        giftStreak: economy.cityGoals.streak(userId).best,
         architect: economy.monument.architectCount(userId),
         auctionsWon: user.auctionsWon,
         married: !!economy.marriage.get(userId),

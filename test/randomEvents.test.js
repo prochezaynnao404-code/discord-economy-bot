@@ -112,7 +112,7 @@ test("événements : plusieurs en même temps, avec une limite par serveur", asy
 });
 
 test("événements : types au hasard différents tant que possible", () => {
-    const types = ev.randomTypes(Object.keys(ev.TYPES).length);
+    const types = ev.randomTypes(ev.availableTypes().length);
     assert.strictEqual(new Set(types).size, types.length);
     assert.strictEqual(ev.randomTypes(7).length, 7);
 });

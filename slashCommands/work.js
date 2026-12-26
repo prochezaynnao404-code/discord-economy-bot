@@ -142,8 +142,8 @@ module.exports = {
                 fast
             });
             gain = applyBonus(gain, user.level);
-            // Monument du serveur terminé récemment : bonus pour tout le monde
-            const monument = economy.monument.bonus().total;
+            // Monuments : bonus de tout le serveur (7 jours) et bonus à vie du joueur
+            const monument = economy.monument.bonusFor(userId).total;
             gain = applyMonumentBonus(gain, monument);
             const beforeDrink = gain;
             gain = economy.bar.drinkBoost(userId, "gains", gain);

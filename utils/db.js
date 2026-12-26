@@ -8,7 +8,7 @@ const { FactoryRepo, migrateFactory } = require("./db/factory");
 const { ComplexRepo, migrateComplex } = require("./db/complex");
 const { DrawingRepo, migrateDrawing } = require("./db/drawing");
 const { BarRepo, migrateBar } = require("./db/bar");
-const { AdventRepo, migrateAdvent } = require("./db/advent");
+const { NewYearRepo, migrateNewYear } = require("./db/newYear");
 const { HeistRepo } = require("./db/heist");
 const { TaxRepo, migrateTax } = require("./db/tax");
 const { MarketRepo, migrateMarket } = require("./db/market");
@@ -20,6 +20,9 @@ const { BoostRepo, migrateBoosts } = require("./db/boosts");
 const { CosmeticsRepo, migrateCosmetics } = require("./db/cosmetics");
 const { AuctionRepo, migrateAuction } = require("./db/auction");
 const { MonumentRepo, migrateMonument } = require("./db/monument");
+const { HouseRepo, migrateHouse } = require("./db/house");
+const { CityLifeRepo, migrateCityLife } = require("./db/cityLife");
+const { CityGoalsRepo, migrateCityGoals } = require("./db/cityGoals");
 const { ResearchRepo, migrateResearch } = require("./db/research");
 const { MarriageRepo, migrateMarriage } = require("./db/marriage");
 
@@ -109,17 +112,20 @@ function migrate(db) {
     migrateComplex(db);
     migrateDrawing(db);
     migrateBar(db);
-    migrateAdvent(db);
     migrateTax(db);
     migrateMarket(db);
     migrateLoans(db);
     migrateChess(db);
     migrateTournaments(db);
     migrateBoss(db);
+    migrateNewYear(db);
     migrateBoosts(db);
     migrateCosmetics(db);
     migrateAuction(db);
     migrateMonument(db);
+    migrateHouse(db);
+    migrateCityLife(db);
+    migrateCityGoals(db);
     migrateResearch(db);
     migrateMarriage(db);
 
@@ -174,7 +180,7 @@ class Economy {
         this.complex = new ComplexRepo(this.db, this);
         this.drawing = new DrawingRepo(this.db, this);
         this.bar = new BarRepo(this.db, this);
-        this.advent = new AdventRepo(this.db, this);
+        this.newYear = new NewYearRepo(this.db, this);
         this.heist = new HeistRepo(this.db, this);
         this.tax = new TaxRepo(this.db);
         this.market = new MarketRepo(this.db, this);
@@ -185,7 +191,10 @@ class Economy {
         this.boosts = new BoostRepo(this.db);
         this.cosmetics = new CosmeticsRepo(this.db, this);
         this.auction = new AuctionRepo(this.db, this);
+        this.cityLife = new CityLifeRepo(this.db, this); // avant monument, qui écrit dans le journal
+        this.cityGoals = new CityGoalsRepo(this.db, this);
         this.monument = new MonumentRepo(this.db, this);
+        this.house = new HouseRepo(this.db, this);
         this.research = new ResearchRepo(this.db, this);
         this.marriage = new MarriageRepo(this.db, this);
     }

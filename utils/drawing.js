@@ -357,7 +357,7 @@ const WORDS = {
         "dragon",
         "château",
         "bonhomme de neige",
-        "sapin",
+        "confetti",
         "citrouille",
         "diamant",
         "drapeau",

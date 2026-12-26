@@ -559,6 +559,21 @@ class BusinessRepo {
             .get(businessId).rank;
     }
 
+    // Entreprises à dessiner en ville : améliorations achetées et rang (usine + complexe)
+    cityBusinesses(limit) {
+        return this.db
+            .prepare(
+                `SELECT b.id, b.ownerId, b.name, b.color,
+                        b.marketing + b.bureaux + b.coffre + b.automatisation AS upgrades,
+                        COALESCE(f.stars, 0) + COALESCE(c.level, 0) AS rank
+                 FROM businesses b
+                 LEFT JOIN factories f ON f.businessId = b.id
+                 LEFT JOIN complexes c ON c.businessId = b.id
+                 ORDER BY b.totalEarned DESC, b.id LIMIT ?`
+            )
+            .all(limit);
+    }
+
     topBusinesses(limit = 10) {
         return this.db
             .prepare(

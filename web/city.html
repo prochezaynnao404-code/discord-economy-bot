@@ -1,0 +1,2874 @@
+<!doctype html>
+<html lang="fr">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="robots" content="noindex" />
+        <meta name="referrer" content="no-referrer" />
+        <meta name="theme-color" content="#fdf8ee" />
+        <meta name="referrer" content="no-referrer" />
+        <title>La ville des monuments</title>
+        <style>
+            :root {
+                --bg: #fdf8ee;
+                --panel: #f4ead8;
+                --panel-2: #ecdfc8;
+                --field: #ffffff;
+                --text: #2f2a26;
+                --muted: #665b50;
+                --gold: #f7c948;
+                --accent: #0f6f66;
+                --on-accent: #ffffff;
+                --warn: #a63d1e;
+                --on-warn: #ffffff;
+                --shadow: 0 2px 14px rgba(47, 42, 38, 0.18);
+                --sea: radial-gradient(circle at 50% 48%, #8fdcd2, #4fb0bd 48%, #2b7c9c);
+            }
+            body.night {
+                --bg: #262431;
+                --panel: #33303f;
+                --panel-2: #423e50;
+                --field: #1c1a25;
+                --text: #f7efe2;
+                --muted: #c3b8b0;
+                --accent: #f7c948;
+                --on-accent: #2b2100;
+                --warn: #ffab8f;
+                --on-warn: #38130a;
+                --shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+                --sea: radial-gradient(circle at 50% 48%, #25507c, #15305a 50%, #0a1734);
+            }
+            * {
+                box-sizing: border-box;
+            }
+            [hidden] {
+                display: none !important;
+            }
+            body {
+                margin: 0;
+                background: var(--bg);
+                color: var(--text);
+                font:
+                    16px/1.5 "Trebuchet MS",
+                    "Segoe UI",
+                    system-ui,
+                    Roboto,
+                    sans-serif;
+                -webkit-tap-highlight-color: transparent;
+            }
+            h1,
+            h2,
+            p {
+                margin: 0;
+            }
+            h1 {
+                font-size: 20px;
+                line-height: 1.25;
+            }
+            h2 {
+                font-size: 18px;
+                line-height: 1.3;
+            }
+            button,
+            input {
+                font: inherit;
+                color: inherit;
+            }
+            button {
+                min-height: 40px;
+                padding: 8px 12px;
+                border: 0;
+                border-radius: 10px;
+                background: var(--panel-2);
+                cursor: pointer;
+            }
+            button:hover:not(:disabled) {
+                filter: brightness(0.95);
+            }
+            button:disabled {
+                opacity: 0.55;
+                cursor: default;
+            }
+            :focus-visible {
+                outline: 3px solid var(--accent);
+                outline-offset: 2px;
+            }
+            .layout {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) 390px;
+                height: 100vh;
+                height: 100dvh;
+            }
+
+            /* ---------- Carte ---------- */
+            .map {
+                position: relative;
+                overflow: hidden;
+                background: var(--sea);
+            }
+            #city,
+            #city3d {
+                display: block;
+                width: 100%;
+                height: 100%;
+                touch-action: none;
+                cursor: grab;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            #city3d:focus-visible {
+                outline-offset: -4px;
+            }
+            .tip {
+                position: absolute;
+                transform: translate(-50%, calc(-100% - 16px));
+                max-width: 240px;
+                padding: 5px 10px;
+                border-radius: 8px;
+                background: var(--bg);
+                box-shadow: var(--shadow);
+                font-size: 15px;
+                font-weight: 600;
+                pointer-events: none;
+                overflow-wrap: anywhere;
+            }
+            #city3d.dragging,
+            #city.dragging {
+                cursor: grabbing;
+            }
+            .plot {
+                cursor: pointer;
+                outline: none;
+            }
+            .plot .halo {
+                fill: none;
+                stroke: transparent;
+                stroke-width: 3;
+                stroke-linejoin: round;
+            }
+            .plot:hover .halo {
+                stroke: rgba(255, 255, 255, 0.75);
+            }
+            .plot.selected .halo,
+            .plot:focus-visible .halo {
+                stroke: var(--gold);
+                stroke-width: 4;
+            }
+            .plot.fresh .art {
+                animation: settle 0.9s cubic-bezier(0.2, 0.9, 0.3, 1);
+            }
+            .jet {
+                stroke-dasharray: 5 5;
+                animation: flow 0.7s linear infinite;
+            }
+            .wave {
+                animation: drift 7s ease-in-out infinite alternate;
+            }
+            .beacon {
+                animation: blink 1.8s steps(2, jump-none) infinite;
+            }
+            .boat {
+                animation: bob 4s ease-in-out infinite alternate;
+            }
+            .foam {
+                animation: breathe 5s ease-in-out infinite alternate;
+            }
+            .clouds,
+            .car {
+                pointer-events: none;
+            }
+            .clouds {
+                opacity: 0.6;
+            }
+            .night .clouds {
+                opacity: 0.1;
+            }
+            .cloud {
+                animation: sail 80s ease-in-out infinite alternate;
+            }
+            .burst {
+                opacity: 0;
+                animation: burst 1.5s ease-out both;
+            }
+            @keyframes bob {
+                from {
+                    transform: translateY(-2px) rotate(-2.5deg);
+                }
+                to {
+                    transform: translateY(2px) rotate(2.5deg);
+                }
+            }
+            @keyframes breathe {
+                to {
+                    stroke-width: 15px;
+                }
+            }
+            @keyframes sail {
+                to {
+                    transform: translateX(260px);
+                }
+            }
+            @keyframes burst {
+                from {
+                    transform: scale(0.05);
+                    opacity: 1;
+                }
+                55% {
+                    opacity: 1;
+                }
+                to {
+                    transform: scale(1.5) translateY(14px);
+                    opacity: 0;
+                }
+            }
+            @keyframes settle {
+                from {
+                    transform: translateY(-46px);
+                    opacity: 0;
+                }
+            }
+            @keyframes flow {
+                to {
+                    stroke-dashoffset: -10;
+                }
+            }
+            @keyframes drift {
+                to {
+                    transform: translateX(26px);
+                }
+            }
+            @keyframes blink {
+                to {
+                    opacity: 0.15;
+                }
+            }
+            .title {
+                position: absolute;
+                top: 14px;
+                left: 14px;
+                max-width: calc(100% - 28px);
+                padding: 10px 14px;
+                border-radius: 16px;
+                background: var(--bg);
+                box-shadow: var(--shadow);
+                pointer-events: none;
+            }
+            .tools {
+                position: absolute;
+                right: 14px;
+                bottom: 14px;
+                display: flex;
+                gap: 6px;
+            }
+            .tools button {
+                min-width: 44px;
+                min-height: 44px;
+                border-radius: 22px;
+                padding: 8px 16px;
+                background: var(--bg);
+                box-shadow: var(--shadow);
+            }
+
+            /* ---------- Panneau ---------- */
+            aside {
+                overflow-y: auto;
+                padding: 24px 22px 32px;
+                display: flex;
+                flex-direction: column;
+                gap: 30px;
+            }
+            section {
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+            }
+            .sub {
+                color: var(--muted);
+                font-size: 15px;
+                overflow-wrap: anywhere;
+            }
+            .num {
+                font-variant-numeric: tabular-nums;
+            }
+            .hello {
+                flex-direction: row;
+                align-items: center;
+                gap: 14px;
+            }
+            .hello h2 {
+                font-size: 24px;
+            }
+            .face {
+                flex: none;
+                display: grid;
+                place-items: center;
+                width: 38px;
+                height: 38px;
+                border-radius: 50%;
+                object-fit: cover;
+                color: #ffffff;
+                font-weight: 700;
+            }
+            .hello .face {
+                width: 56px;
+                height: 56px;
+                font-size: 24px;
+            }
+            .site-name {
+                font-size: 24px;
+            }
+            .bar {
+                height: 14px;
+                border-radius: 7px;
+                background: var(--panel-2);
+                overflow: hidden;
+            }
+            .bar span {
+                display: block;
+                height: 100%;
+                background: var(--gold);
+                transform-origin: left;
+                transform: scaleX(0);
+                transition: transform 0.5s ease-out;
+            }
+            .bar.week {
+                margin-top: 10px;
+            }
+            .bar.week span {
+                background: var(--accent);
+            }
+            .streak {
+                margin-top: 10px;
+                padding: 10px 12px;
+                border-radius: 12px;
+                background: var(--panel-2);
+            }
+            .presets {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 6px;
+            }
+            .presets button {
+                padding: 8px 4px;
+                border-radius: 20px;
+            }
+            .presets button:last-child {
+                grid-column: 1 / -1;
+            }
+            .give-label {
+                font-size: 18px;
+                font-weight: 700;
+            }
+            .give {
+                display: flex;
+                gap: 8px;
+            }
+            .give input {
+                flex: 1;
+                min-width: 0;
+                min-height: 46px;
+                padding: 8px 12px;
+                border: 2px solid var(--panel-2);
+                border-radius: 14px;
+                background: var(--field);
+            }
+            .give button {
+                min-height: 46px;
+                padding: 8px 22px;
+                border-radius: 14px;
+                background: var(--accent);
+                color: var(--on-accent);
+                font-weight: 700;
+            }
+            .give button.confirm {
+                background: var(--warn);
+                color: var(--on-warn);
+            }
+            .confirm-text {
+                color: var(--warn);
+                font-weight: 600;
+            }
+            #house summary {
+                padding: 10px 12px;
+                border-radius: 10px;
+                background: var(--panel-2);
+                font-weight: 700;
+                cursor: pointer;
+            }
+            #house .sub,
+            #house-parts p {
+                margin: 10px 0 6px;
+            }
+            .styles {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+            }
+            .styles button {
+                display: flex;
+                align-items: center;
+                gap: 7px;
+                padding: 6px 10px;
+                font-size: 14px;
+                border: 2px solid transparent;
+            }
+            .styles button[aria-pressed="true"] {
+                border-color: var(--accent);
+            }
+            .styles button.confirm {
+                background: var(--warn);
+                color: var(--on-warn);
+                font-weight: 700;
+            }
+            .swatch {
+                width: 15px;
+                height: 15px;
+                border-radius: 4px;
+                border: 1px solid rgba(90, 80, 70, 0.45);
+            }
+            .row {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                width: 100%;
+                padding: 6px 8px;
+                border-radius: 14px;
+                background: none;
+                text-align: left;
+            }
+            button.row:hover:not(:disabled) {
+                background: var(--panel);
+                filter: none;
+            }
+            .row .who {
+                flex: 1;
+                min-width: 0;
+                overflow-wrap: anywhere;
+            }
+            .row .who span {
+                display: block;
+            }
+            .row time {
+                flex: none;
+                color: var(--muted);
+                font-size: 14px;
+            }
+            .field {
+                width: 100%;
+                min-height: 46px;
+                padding: 8px 12px;
+                border: 2px solid var(--panel-2);
+                border-radius: 14px;
+                background: var(--field);
+            }
+            .hello button {
+                margin-top: 6px;
+                min-height: 36px;
+                padding: 4px 14px;
+                border-radius: 18px;
+            }
+            .word {
+                margin: 8px 0 0;
+                padding: 10px 14px;
+                border-radius: 4px 16px 16px 16px;
+                background: var(--field);
+                overflow-wrap: anywhere;
+            }
+            .word-line {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 10px;
+            }
+            .plain {
+                align-self: flex-start;
+                min-height: 36px;
+                margin-top: 8px;
+                border-radius: 18px;
+                font-size: 15px;
+            }
+            .ballot button {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                width: 100%;
+                min-height: 46px;
+                margin-bottom: 6px;
+                border: 2px solid transparent;
+                border-radius: 14px;
+                text-align: left;
+            }
+            .ballot button[aria-pressed="true"] {
+                border-color: var(--accent);
+            }
+            .bulb {
+                animation: twinkle 1.6s ease-in-out infinite alternate;
+            }
+            @keyframes twinkle {
+                to {
+                    opacity: 0.35;
+                }
+            }
+            .detail {
+                background: var(--panel);
+                border-radius: 18px;
+                padding: 16px 18px;
+                gap: 4px;
+            }
+            ul,
+            ol {
+                list-style: none;
+                margin: 0;
+                padding: 0;
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+            }
+            #donors,
+            #journal,
+            #visits {
+                margin: 0 -8px;
+            }
+            li.you .who {
+                color: var(--accent);
+                font-weight: 700;
+            }
+            #plan button {
+                display: flex;
+                justify-content: space-between;
+                gap: 10px;
+                width: 100%;
+                padding: 8px 10px;
+                background: none;
+                text-align: left;
+            }
+            #plan button:hover,
+            #plan button[aria-current="true"] {
+                background: var(--panel);
+            }
+            #plan .done {
+                color: var(--accent);
+            }
+            .toast {
+                position: fixed;
+                left: 50%;
+                bottom: 74px;
+                transform: translateX(-50%);
+                width: max-content;
+                max-width: calc(100% - 24px);
+                padding: 11px 15px;
+                border-radius: 18px;
+                background: var(--text);
+                color: var(--bg);
+                box-shadow: var(--shadow);
+                z-index: 10;
+            }
+            .overlay {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 20px;
+                text-align: center;
+                font-size: 18px;
+                background: var(--bg);
+                z-index: 20;
+            }
+            @media (max-width: 860px) {
+                .layout {
+                    display: block;
+                    height: auto;
+                }
+                .map {
+                    height: 58vh;
+                    height: 58dvh;
+                }
+                aside {
+                    overflow: visible;
+                    padding-bottom: 40px;
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .plot.fresh .art,
+                .jet,
+                .wave,
+                .boat,
+                .foam,
+                .cloud,
+                .bulb,
+                .beacon {
+                    animation: none;
+                }
+                .map,
+                .bar span {
+                    transition: none;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <div class="layout">
+            <main class="map">
+                <canvas
+                    id="city3d"
+                    tabindex="0"
+                    role="img"
+                    aria-label="Ville en 3D. Flèches pour tourner, plus et moins pour zoomer."
+                    hidden
+                ></canvas>
+                <svg id="city" role="group" aria-label="Plan de la ville"></svg>
+                <div class="tip" id="tip" hidden></div>
+                <div class="title">
+                    <h1>La ville des monuments</h1>
+                    <p class="sub" id="summary">Chargement…</p>
+                    <p id="party" hidden></p>
+                </div>
+                <div class="tools">
+                    <button type="button" id="light" aria-label="Passer du jour à la nuit">Nuit</button>
+                    <button type="button" id="zoom-out" aria-label="Dézoomer">−</button>
+                    <button type="button" id="zoom-in" aria-label="Zoomer">+</button>
+                    <button type="button" id="recenter">Tout voir</button>
+                </div>
+            </main>
+
+            <aside>
+                <section class="hello">
+                    <div id="my-face"></div>
+                    <div>
+                        <h2 id="hello">Bienvenue</h2>
+                        <p class="sub" id="hello-text">La ville arrive…</p>
+                        <button type="button" id="go-home" hidden>Aller chez moi</button>
+                    </div>
+                </section>
+
+                <section class="detail" id="detail" aria-live="polite" hidden>
+                    <h2 id="detail-name"></h2>
+                    <p class="sub" id="detail-text"></p>
+                    <p class="word" id="detail-word" hidden></p>
+                    <button type="button" class="plain" id="detail-remove" hidden>Effacer ce mot</button>
+                </section>
+
+                <section>
+                    <p class="sub">En ce moment, on construit ensemble</p>
+                    <h2 class="site-name" id="site-name">…</h2>
+                    <div class="bar"><span id="site-fill"></span></div>
+                    <p class="num" id="site-left"></p>
+                    <p class="sub num" id="site-gain"></p>
+                </section>
+
+                <section>
+                    <label class="give-label" for="amount">Tu veux donner un coup de main ?</label>
+                    <form id="form" class="give">
+                        <input id="amount" inputmode="numeric" autocomplete="off" placeholder="Combien ?" />
+                        <button id="send" type="submit">Donner</button>
+                    </form>
+                    <p class="confirm-text num" id="confirm" role="alert" hidden></p>
+                    <div class="presets" id="presets"></div>
+                    <p class="sub num" id="wallet"></p>
+                    <p class="sub num" id="lifetime"></p>
+                </section>
+
+                <section>
+                    <h2>L'objectif de la semaine</h2>
+                    <div class="bar week"><span id="week-fill"></span></div>
+                    <p class="num" id="week-text"></p>
+                    <p class="sub num" id="week-mine"></p>
+                    <p class="streak num" id="streak"></p>
+                </section>
+
+                <section id="vote" hidden>
+                    <h2>On construit quoi après ?</h2>
+                    <p class="sub" id="vote-text"></p>
+                    <div class="ballot" id="ballot"></div>
+                </section>
+
+                <section id="news" hidden>
+                    <h2>Quoi de neuf en ville ?</h2>
+                    <ul id="journal"></ul>
+                </section>
+
+                <section id="neighbours" hidden>
+                    <h2>Rendre visite à quelqu'un</h2>
+                    <form id="word-form" class="give" hidden>
+                        <input
+                            id="word"
+                            autocomplete="off"
+                            placeholder="Laisse un mot devant ta maison"
+                            aria-label="Ton mot dans le livre d'or"
+                        />
+                        <button type="submit" id="word-send">Afficher</button>
+                    </form>
+                    <input
+                        id="search"
+                        class="field"
+                        type="search"
+                        autocomplete="off"
+                        placeholder="Chercher un habitant"
+                        aria-label="Chercher un habitant"
+                    />
+                    <ul id="visits"></ul>
+                </section>
+
+                <section id="house" hidden>
+                    <details>
+                        <summary>Décorer ma maison</summary>
+                        <p class="sub">Choisis ce qui te ressemble. Ce que tu achètes reste à toi pour toujours.</p>
+                        <div id="house-parts"></div>
+                    </details>
+                </section>
+
+                <section>
+                    <h2>Ils participent au chantier</h2>
+                    <ol id="donors"></ol>
+                </section>
+
+                <section>
+                    <h2>Se promener en ville</h2>
+                    <ul id="plan"></ul>
+                </section>
+            </aside>
+        </div>
+        <div class="toast" id="toast" role="status" hidden></div>
+        <div class="overlay" id="expired" hidden>
+            <p>
+                Ce lien ne marche plus, c'est normal : il ne dure pas longtemps.<br />Tape
+                <strong>/monument ville</strong> sur Discord et tu en auras un tout neuf.
+            </p>
+        </div>
+
+        <script src="/ville3d.js"></script>
+        <script>
+            (() => {
+                "use strict";
+                const $ = (id) => document.getElementById(id);
+                const SVG = "http://www.w3.org/2000/svg";
+                const api = "/api/ville/" + encodeURIComponent(location.pathname.split("/").pop());
+                const fmt = (n) => Math.floor(n).toLocaleString("fr-FR");
+                const cash = (n) => fmt(n) + "\xa0$";
+                const pct = (x) => "+" + Math.round(x * 100) + " %";
+                // « 1,14 milliard $ » : plus facile à lire ; arrondi vers le bas, ou vers le haut pour ce qui manque
+                function short(n, round = Math.floor) {
+                    if (n < 1e6) return cash(n);
+                    let [unit, name] = n < 1e9 ? [1e6, "million"] : [1e9, "milliard"];
+                    let value = round((n / unit) * 100) / 100;
+                    if (value >= 1000 && unit === 1e6) [value, name] = [1, "milliard"];
+                    return value.toLocaleString("fr-FR") + "\xa0" + name + (value >= 2 ? "s\xa0$" : "\xa0$");
+                }
+                // « d'Alice », « de Bob », « d'un habitant » (nom pas encore connu)
+                const UNKNOWN = "Habitant";
+                const by = (name) =>
+                    name === UNKNOWN ? "d'un habitant" : (/^[aeiouàâäéèêëîïôöùûü]/i.test(name) ? "d'" : "de ") + name;
+                const FACE_COLORS = ["#a8482f", "#2f6f8f", "#6b5a9a", "#3f7a4a", "#9a5a1f", "#a0446b"];
+                // Photo de profil, ou première lettre du nom
+                function face({ name, avatar }) {
+                    const letter = document.createElement("span");
+                    letter.className = "face";
+                    letter.setAttribute("aria-hidden", "true");
+                    letter.textContent = (name.match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase();
+                    const sum = [...name].reduce((n, c) => n + c.codePointAt(0), 0);
+                    letter.style.background = FACE_COLORS[sum % FACE_COLORS.length];
+                    if (!avatar) return letter;
+                    const img = document.createElement("img");
+                    img.className = "face";
+                    img.alt = "";
+                    img.referrerPolicy = "no-referrer";
+                    img.onerror = () => img.replaceWith(letter);
+                    img.src = avatar;
+                    return img;
+                }
+
+                let state = null;
+                let view3d = null; // moteur 3D ; null : la page dessine la ville en 2D
+                let signature = "";
+                let selected = null; // "m0" (monument) ou "h3" (maison)
+                let expired = false;
+                let sending = false;
+                let night = false;
+                let season = "ete";
+                let followSky = true; // false : le joueur a choisi lui-même le jour ou la nuit
+
+                /*
+                ---------- Dessin isométrique ----------
+                Une case = 64 × 32. x va vers la droite et le bas, y vers la gauche et le bas, z monte.
+                */
+                const P = (x, y, z = 0) => [(x - y) * 32, (x + y) * 16 - z];
+                const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+                const mix = (a, b, t) => {
+                    const [ca, cb] = [rgb(a), rgb(b)];
+                    return (
+                        "#" +
+                        ca
+                            .map((v, i) =>
+                                Math.round(v + (cb[i] - v) * t)
+                                    .toString(16)
+                                    .padStart(2, "0")
+                            )
+                            .join("")
+                    );
+                };
+                // Couleur d'une face : 0 = dessus au soleil, 1 = face droite, 2 = face gauche, à l'ombre
+                const lit = (color, face = 0) => {
+                    const [tint, amount] = [
+                        ["#fff0cc", 0.1],
+                        ["#8a5560", 0.14],
+                        ["#33346b", 0.38]
+                    ][face];
+                    const shaded = mix(color, tint, amount);
+                    return night ? mix(shaded, "#101a40", 0.47) : shaded;
+                };
+                // Dégradés créés à la demande : v = face verticale, h = cylindre, r = volume rond
+                const paints = new Map();
+                function paint(kind, color, face = 0) {
+                    const id = kind + face + color.slice(1);
+                    if (!paints.has(id)) {
+                        const stop = (at, c) => '<stop offset="' + at + '" stop-color="' + c + '"/>';
+                        const c = lit(color, face);
+                        paints.set(
+                            id,
+                            kind === "v"
+                                ? '<linearGradient id="' +
+                                      id +
+                                      '" x2="0" y2="1">' +
+                                      stop(0, mix(c, "#ffffff", 0.08)) +
+                                      stop(1, mix(c, "#1d1b3a", 0.22)) +
+                                      "</linearGradient>"
+                                : kind === "h"
+                                  ? '<linearGradient id="' +
+                                    id +
+                                    '">' +
+                                    stop(0, lit(color, 2)) +
+                                    stop(0.68, mix(lit(color), "#ffffff", night ? 0 : 0.12)) +
+                                    stop(1, lit(color, 1)) +
+                                    "</linearGradient>"
+                                  : '<radialGradient id="' +
+                                    id +
+                                    '" cx="0.66" cy="0.28" r="0.85">' +
+                                    stop(0, mix(lit(color), "#fff6d8", night ? 0.05 : 0.35)) +
+                                    stop(0.4, lit(color)) +
+                                    stop(1, mix(lit(color, 2), "#1d1b3a", 0.12)) +
+                                    "</radialGradient>"
+                        );
+                    }
+                    return "url(#" + id + ")";
+                }
+                const poly = (points, fill, extra = "") =>
+                    '<polygon points="' +
+                    points.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ") +
+                    '" fill="' +
+                    fill +
+                    '" ' +
+                    extra +
+                    "/>";
+                const line = (a, b, color, width, extra = "") =>
+                    '<line x1="' +
+                    a[0] +
+                    '" y1="' +
+                    a[1] +
+                    '" x2="' +
+                    b[0] +
+                    '" y2="' +
+                    b[1] +
+                    '" stroke="' +
+                    color +
+                    '" stroke-width="' +
+                    width +
+                    '" stroke-linecap="round" ' +
+                    extra +
+                    "/>";
+                const disc = (c, rx, ry, fill, extra = "") =>
+                    '<ellipse cx="' +
+                    c[0] +
+                    '" cy="' +
+                    c[1] +
+                    '" rx="' +
+                    rx +
+                    '" ry="' +
+                    ry +
+                    '" fill="' +
+                    fill +
+                    '" ' +
+                    extra +
+                    "/>";
+                const flat = (x, y, w, d, z, color) =>
+                    poly([P(x, y, z), P(x + w, y, z), P(x + w, y + d, z), P(x, y + d, z)], lit(color));
+
+                // win : { rows, cols, color } dessine des fenêtres, dont une partie est éclairée la nuit
+                function windows(x, y, w, d, h, z, win) {
+                    let out = "";
+                    for (let side = 0; side < 2; side++) {
+                        const at = side
+                            ? (u, v) => P(x + u * w, y + d, z + v * h)
+                            : (u, v) => P(x + w, y + u * d, z + v * h);
+                        for (let r = 0; r < win.rows; r++) {
+                            for (let c = 0; c < win.cols; c++) {
+                                const [u0, u1] = [(c + 0.22) / win.cols, (c + 0.78) / win.cols];
+                                const [v0, v1] = [(r + 0.28) / win.rows, (r + 0.76) / win.rows];
+                                const on = night && (r * 7 + c * 5 + side * 3 + Math.round(x * 11)) % 5 < 3;
+                                out += poly(
+                                    [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)],
+                                    on ? "#ffd27a" : lit(win.color || "#5f86a3", side + 1)
+                                );
+                            }
+                        }
+                    }
+                    return out;
+                }
+                function box(x, y, w, d, h, z, color, win) {
+                    return (
+                        poly(
+                            [P(x, y + d, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x, y + d, z + h)],
+                            paint("v", color, 2)
+                        ) +
+                        poly(
+                            [P(x + w, y, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x + w, y, z + h)],
+                            paint("v", color, 1)
+                        ) +
+                        flat(x, y, w, d, z + h, color) +
+                        (win ? windows(x, y, w, d, h, z, win) : "")
+                    );
+                }
+                function roof(x, y, w, d, h, z, color) {
+                    const tip = P(x + w / 2, y + d / 2, z + h);
+                    return (
+                        poly([P(x, y, z), P(x, y + d, z), tip], lit(color, 1)) +
+                        poly([P(x, y, z), P(x + w, y, z), tip], lit(color)) +
+                        poly([P(x, y + d, z), P(x + w, y + d, z), tip], lit(color, 2)) +
+                        poly([P(x + w, y, z), P(x + w, y + d, z), tip], lit(color, 1))
+                    );
+                }
+                const RX = 45.25; // rayon à l'écran d'un cercle d'une case
+                function tube(cx, cy, r0, r1, h, z, color) {
+                    const [a, b] = [P(cx, cy, z), P(cx, cy, z + h)];
+                    const [w0, w1] = [r0 * RX, r1 * RX];
+                    return (
+                        '<path d="M' +
+                        (a[0] - w0) +
+                        " " +
+                        a[1] +
+                        " A" +
+                        w0 +
+                        " " +
+                        w0 / 2 +
+                        " 0 0 0 " +
+                        (a[0] + w0) +
+                        " " +
+                        a[1] +
+                        " L" +
+                        (b[0] + w1) +
+                        " " +
+                        b[1] +
+                        " H" +
+                        (b[0] - w1) +
+                        'Z" fill="' +
+                        paint("h", color) +
+                        '"/>' +
+                        disc(b, w1, w1 / 2, lit(color))
+                    );
+                }
+                const ball = (cx, cy, z, r, color) => disc(P(cx, cy, z), r, r, paint("r", color));
+
+                const LEAVES = ["#6fa84c", "#87b552", "#5b9850", "#a3bb4f"];
+                function tree(x, y, z, s = 1, pine = false) {
+                    const c = P(x, y, z);
+                    const base =
+                        disc([c[0] - 6 * s, c[1] + 1], 11 * s, 4.5 * s, "#1c2348", 'opacity="0.2"') +
+                        line(c, P(x, y, z + 10 * s), lit("#7a5237", 1), 3 * s);
+                    if (pine) {
+                        return (
+                            base +
+                            tube(x, y, 0.21 * s, 0.05, 15 * s, z + 6 * s, "#3f7d5a") +
+                            tube(x, y, 0.17 * s, 0.04, 14 * s, z + 14 * s, "#47895f") +
+                            tube(x, y, 0.12 * s, 0.01, 13 * s, z + 22 * s, "#529668")
+                        );
+                    }
+                    const leaf = LEAVES[Math.abs(Math.round(x * 7 + y * 13)) % LEAVES.length];
+                    const puff = (dx, dy, r) => disc([c[0] + dx * s, c[1] - dy * s], r * s, r * s, paint("r", leaf));
+                    return base + puff(-5, 15, 7) + puff(5.5, 16, 7) + puff(0, 21, 8.5);
+                }
+                function lamp(x, y) {
+                    const top = P(x, y, Z + 25);
+                    return (
+                        line(P(x, y, Z), top, lit("#4a5260", 1), 2) +
+                        (night ? disc(top, 13, 13, "url(#glow)") : "") +
+                        disc(top, 3.2, 3.2, night ? "#fff0bd" : "#f6f1e2")
+                    );
+                }
+
+                // Fêtes : guirlande d'un lampadaire à l'autre, au-dessus du carrefour
+                function garland(x, y, rows) {
+                    if (!state.party || x + PITCH >= COLS * PITCH || y - PITCH <= -rows * PITCH) return "";
+                    const [a, b] = [P(x + 2.94, y + 0.06, Z + 25), P(x + 4.06, y - 1.06, Z + 25)];
+                    const at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + 44 * t * (1 - t)];
+                    const steps = [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1].map(at);
+                    const colors = window.cityPlan.garlandColors(state.party);
+                    let out = steps
+                        .slice(1)
+                        .map((p, k) => line(steps[k], p, lit("#4a5260", 1), 1.2))
+                        .join("");
+                    steps.slice(1, -1).forEach((p, k) => {
+                        if (night) out += disc(p, 8, 8, "url(#glow)");
+                        out += disc(p, 4.2, 5, colors[k], 'class="bulb" style="animation-delay:' + k * -0.35 + 's"');
+                    });
+                    return out;
+                }
+
+                /*
+                ---------- Monuments ----------
+                Chacun occupe un îlot de 3 × 3 cases à partir de (x, y) ; h : hauteur, pour le chantier
+                */
+                const Z = 5; // hauteur du trottoir
+                const MONUMENTS = [
+                    {
+                        h: 142,
+                        draw: (x, y) =>
+                            tree(x + 0.45, y + 0.45, Z) +
+                            tree(x + 2.55, y + 0.45, Z) +
+                            tree(x + 0.45, y + 2.55, Z) +
+                            box(x + 0.7, y + 0.7, 1.6, 1.6, 8, Z, "#d8cdb8") +
+                            box(x + 0.9, y + 0.9, 1.2, 1.2, 8, Z + 8, "#e6dcc8") +
+                            box(x + 1.12, y + 1.12, 0.76, 0.76, 36, Z + 16, "#cbbfa9") +
+                            tube(x + 1.5, y + 1.5, 0.3, 0.13, 46, Z + 52, "#d9a441") +
+                            line(P(x + 1.5, y + 1.5, Z + 92), P(x + 1.85, y + 1.15, Z + 122), lit("#e8b957"), 7) +
+                            line(P(x + 1.5, y + 1.5, Z + 90), P(x + 1.25, y + 1.7, Z + 72), lit("#d9a441", 1), 7) +
+                            ball(x + 1.5, y + 1.5, Z + 106, 9, "#e8b957") +
+                            disc(P(x + 1.87, y + 1.13, Z + 131), 9, 9, night ? "#ffe39a" : "#f7d774") +
+                            disc(P(x + 1.87, y + 1.13, Z + 131), 5, 5, lit("#d9a441", 1)) +
+                            tree(x + 2.55, y + 2.55, Z)
+                    },
+                    {
+                        h: 92,
+                        draw(x, y) {
+                            const [cx, cy] = [x + 1.5, y + 1.5];
+                            const water = night ? "#4fb3d9" : "#8fd8e8";
+                            const pool = (r, z) => disc(P(cx, cy, z), r * RX, (r * RX) / 2, water);
+                            const jet = (dx, from, to, peak) => {
+                                const a = P(cx, cy, from);
+                                return (
+                                    '<path class="jet" d="M' +
+                                    a[0] +
+                                    " " +
+                                    a[1] +
+                                    " Q" +
+                                    (a[0] + dx * 0.6) +
+                                    " " +
+                                    (a[1] - peak) +
+                                    " " +
+                                    (a[0] + dx) +
+                                    " " +
+                                    (a[1] + from - to + Math.abs(dx) * 0.12) +
+                                    '" fill="none" stroke="#eafaff" stroke-width="3" stroke-linecap="round" opacity="0.85"/>'
+                                );
+                            };
+                            return (
+                                tube(cx, cy, 1.3, 1.3, 14, Z, "#d9d3c7") +
+                                pool(1.17, Z + 13) +
+                                tube(cx, cy, 0.24, 0.18, 26, Z + 10, "#c9c1b2") +
+                                tube(cx, cy, 0.4, 0.68, 9, Z + 34, "#d9d3c7") +
+                                pool(0.58, Z + 43) +
+                                tube(cx, cy, 0.13, 0.1, 18, Z + 40, "#c9c1b2") +
+                                tube(cx, cy, 0.18, 0.33, 6, Z + 57, "#d9d3c7") +
+                                pool(0.26, Z + 63) +
+                                jet(-24, Z + 63, Z + 43, 26) +
+                                jet(24, Z + 63, Z + 43, 26) +
+                                jet(-46, Z + 43, Z + 13, 16) +
+                                jet(46, Z + 43, Z + 13, 16) +
+                                jet(-3, Z + 63, Z + 66, 44) +
+                                jet(3, Z + 63, Z + 66, 44)
+                            );
+                        }
+                    },
+                    {
+                        h: 122,
+                        draw(x, y) {
+                            let out = "";
+                            for (let i = 0; i < 4; i++) {
+                                const inset = 0.25 + i * 0.34;
+                                const size = 3 - inset * 2;
+                                const z = Z + i * 26;
+                                out += box(x + inset, y + inset, size, size, 22, z, "#dcb98a");
+                                out += box(x + inset, y + inset, size, size, 5, z + 21, "#7faa55");
+                                // Arches et plantes qui retombent sur les deux faces visibles
+                                for (let k = 0; k < 5 - i; k++) {
+                                    const u = inset + ((k + 0.5) * size) / (5 - i);
+                                    const a = P(x + 3 - inset, y + u, z);
+                                    const b = P(x + u, y + 3 - inset, z);
+                                    for (const [p, face] of [
+                                        [a, 1],
+                                        [b, 2]
+                                    ]) {
+                                        out +=
+                                            '<path d="M' +
+                                            (p[0] - 4) +
+                                            " " +
+                                            p[1] +
+                                            "v-9a4 5 0 0 1 8 0v9z" +
+                                            '" fill="' +
+                                            lit("#8a6545", face) +
+                                            '"/>';
+                                    }
+                                    out +=
+                                        ball(x + 3 - inset, y + u, z + 23, 6, "#6c9b4c") +
+                                        ball(x + u, y + 3 - inset, z + 23, 6, "#5d8f4a");
+                                    if (k % 2) out += ball(x + u, y + 3 - inset, z + 27, 3, "#e58aa0");
+                                }
+                            }
+                            const water = night ? "#4fb3d9" : "#a5e0ec";
+                            out += line(
+                                P(x + 1.62, y + 1.72, Z + 106),
+                                P(x + 2.72, y + 2.78, Z + 8),
+                                water,
+                                7,
+                                'opacity="0.9"'
+                            );
+                            out += line(
+                                P(x + 1.62, y + 1.72, Z + 106),
+                                P(x + 2.72, y + 2.78, Z + 8),
+                                "#ffffff",
+                                2,
+                                'class="jet" opacity="0.8"'
+                            );
+                            return (
+                                out + tree(x + 1.32, y + 1.4, Z + 104, 0.9, true) + tree(x + 1.7, y + 1.4, Z + 104, 0.9)
+                            );
+                        }
+                    },
+                    {
+                        h: 84,
+                        draw(x, y) {
+                            const [cx, cy] = [x + 1.5, y + 1.5];
+                            const top = Z + 42;
+                            const ring = (r, z, color) => disc(P(cx, cy, z), r * RX, (r * RX) / 2, color);
+                            const mast = (dx, dy) => {
+                                const p = P(cx + dx, cy + dy, top + 34);
+                                return (
+                                    line(P(cx + dx, cy + dy, Z), p, lit("#8d949e", 1), 3) +
+                                    '<rect x="' +
+                                    (p[0] - 9) +
+                                    '" y="' +
+                                    (p[1] - 6) +
+                                    '" width="18" height="9" rx="2" fill="' +
+                                    (night ? "#fff3c4" : "#e9edf2") +
+                                    '"/>'
+                                );
+                            };
+                            let arches = "";
+                            for (let i = 1; i < 14; i++) {
+                                const a = (i / 14) * Math.PI;
+                                const c = P(cx, cy, Z);
+                                const px = c[0] + Math.cos(a) * 1.4 * RX;
+                                const py = c[1] + (Math.sin(a) * 1.4 * RX) / 2;
+                                arches += line(
+                                    [px, py - 8],
+                                    [px, py - 30],
+                                    night ? "#ffd27a" : lit("#7d4a3a", 1),
+                                    5,
+                                    'opacity="0.85"'
+                                );
+                            }
+                            return (
+                                mast(-1.2, 0) +
+                                mast(0, -1.2) +
+                                tube(cx, cy, 1.4, 1.46, 42, Z, "#c9694c") +
+                                arches +
+                                ring(1.46, top, lit("#f0e6d6")) +
+                                ring(1.3, top - 2, lit("#5b7fb0", 2)) +
+                                ring(1.12, top - 9, lit("#e8d9b8", 1)) +
+                                ring(0.95, top - 16, lit("#5b7fb0", 1)) +
+                                ring(0.78, top - 21, night ? "#5fae5a" : "#79bd62") +
+                                line(P(cx - 0.5, cy + 0.5, top - 21), P(cx + 0.5, cy - 0.5, top - 21), "#f3f8ea", 1.5) +
+                                disc(P(cx, cy, top - 21), 10, 5, "none", 'stroke="#f3f8ea" stroke-width="1.5"') +
+                                mast(1.25, 0) +
+                                mast(0, 1.25)
+                            );
+                        }
+                    },
+                    {
+                        h: 268,
+                        draw(x, y) {
+                            let out = box(x + 0.35, y + 0.35, 2.3, 2.3, 16, Z, "#b9c4cf", { rows: 1, cols: 6 });
+                            const sections = [
+                                [0.65, 62, 6],
+                                [0.8, 56, 6],
+                                [0.95, 48, 5],
+                                [1.12, 38, 4]
+                            ];
+                            let z = Z + 16;
+                            for (const [inset, h, rows] of sections) {
+                                const s = 3 - inset * 2;
+                                out += box(x + inset, y + inset, s, s, h, z, "#8fc1d6", {
+                                    rows,
+                                    cols: 5,
+                                    color: "#c5e6ee"
+                                });
+                                out += box(x + inset, y + inset, s, s, 3, z + h, "#e7f2f5");
+                                z += h + 3;
+                            }
+                            out += tube(x + 1.5, y + 1.5, 0.14, 0.02, 34, z, "#dfe8ec");
+                            return (
+                                out +
+                                disc(P(x + 1.5, y + 1.5, z + 36), 4, 4, "#ff5a5f", 'class="beacon"') +
+                                tree(x + 2.75, y + 0.3, Z) +
+                                tree(x + 0.3, y + 2.75, Z)
+                            );
+                        }
+                    },
+                    {
+                        h: 222,
+                        draw(x, y) {
+                            const [cx, cy] = [x + 1.75, y + 1.35];
+                            let gantry = "";
+                            for (let i = 0; i < 8; i++)
+                                gantry += box(
+                                    x + 0.75,
+                                    y + 0.95,
+                                    0.34,
+                                    0.34,
+                                    17,
+                                    Z + 12 + i * 20,
+                                    i % 2 ? "#c4503f" : "#e6e0d6"
+                                );
+                            const arm = (z) =>
+                                line(P(x + 1.05, y + 1.15, z), P(cx - 0.12, cy, z), lit("#8d949e", 1), 4);
+                            const fin = (dx, face) => {
+                                const c = P(cx, cy, Z + 20);
+                                return poly(
+                                    [
+                                        [c[0] + dx * 12, c[1] - 34],
+                                        [c[0] + dx * 31, c[1] + 6],
+                                        [c[0] + dx * 12, c[1] + 2]
+                                    ],
+                                    lit("#d1503f", face)
+                                );
+                            };
+                            return (
+                                box(x + 0.15, y + 0.15, 2.7, 2.7, 5, Z, "#9aa0a8") +
+                                tube(cx, cy, 0.85, 0.75, 8, Z + 5, "#6f757f") +
+                                gantry +
+                                arm(Z + 70) +
+                                arm(Z + 125) +
+                                fin(-1, 2) +
+                                fin(1, 1) +
+                                tube(cx, cy, 0.22, 0.3, 12, Z + 13, "#5a5f69") +
+                                tube(cx, cy, 0.36, 0.36, 104, Z + 24, "#f2efe8") +
+                                tube(cx, cy, 0.365, 0.365, 9, Z + 58, "#d1503f") +
+                                tube(cx, cy, 0.36, 0.02, 50, Z + 128, "#d1503f") +
+                                disc(
+                                    P(cx + 0.18, cy, Z + 100),
+                                    7,
+                                    8,
+                                    night ? "#ffd27a" : "#4c86ad",
+                                    'stroke="#c9c4ba" stroke-width="2"'
+                                ) +
+                                box(x + 0.35, y + 2.1, 1.1, 0.6, 22, Z + 5, "#d8d2c6", { rows: 1, cols: 4 }) +
+                                tube(x + 2.45, y + 2.4, 0.24, 0.24, 20, Z + 5, "#cfd6dc") +
+                                disc(P(x + 0.92, y + 1.12, Z + 178), 4, 4, "#ff5a5f", 'class="beacon"')
+                            );
+                        }
+                    }
+                ];
+                // Ombres au sol : [x, y, largeur, hauteur du volume], relatives à l'îlot
+                const SHADOWS = [
+                    [
+                        [0.7, 0.7, 1.6, 22],
+                        [1.2, 1.2, 0.6, 130]
+                    ],
+                    [[0.35, 0.35, 2.3, 14]],
+                    [[0.25, 0.25, 2.5, 70]],
+                    [[0.25, 0.25, 2.5, 60]],
+                    [
+                        [0.35, 0.35, 2.3, 16],
+                        [0.8, 0.8, 1.4, 220]
+                    ],
+                    [
+                        [0.15, 0.15, 2.7, 6],
+                        [1.45, 1.05, 0.6, 170]
+                    ]
+                ];
+                const WONDER_SHADOW = [[0.3, 0.3, 2.4, 95]];
+
+                // Merveilles : un temple à coupole, d'une teinte différente à chaque fois
+                const DOMES = ["#4aa79a", "#d6933f", "#8c6bb1", "#c8574f", "#4f7fc0"];
+                function wonder(index) {
+                    const dome = DOMES[index % DOMES.length];
+                    return {
+                        h: 164,
+                        draw(x, y) {
+                            let out =
+                                box(x + 0.2, y + 0.2, 2.6, 2.6, 7, Z, "#d9d0c0") +
+                                box(x + 0.4, y + 0.4, 2.2, 2.2, 7, Z + 7, "#e6decf");
+                            out += box(x + 0.75, y + 0.75, 1.5, 1.5, 48, Z + 14, "#b7a98f");
+                            for (let i = 0; i < 6; i++) {
+                                const u = 0.55 + i * 0.38;
+                                out +=
+                                    tube(x + 2.45, y + u, 0.09, 0.08, 48, Z + 14, "#f4eee1") +
+                                    tube(x + u, y + 2.45, 0.09, 0.08, 48, Z + 14, "#f4eee1");
+                            }
+                            out +=
+                                box(x + 0.4, y + 0.4, 2.2, 2.2, 9, Z + 62, "#eee6d6") +
+                                tube(x + 1.5, y + 1.5, 0.8, 0.8, 18, Z + 71, "#e6decf");
+                            const c = P(x + 1.5, y + 1.5, Z + 89);
+                            const r = 0.8 * RX;
+                            out +=
+                                '<path d="M' +
+                                (c[0] - r) +
+                                " " +
+                                c[1] +
+                                " A" +
+                                r +
+                                " " +
+                                r / 2 +
+                                " 0 0 0 " +
+                                (c[0] + r) +
+                                " " +
+                                c[1] +
+                                " A" +
+                                r +
+                                " 46 0 0 0 " +
+                                (c[0] - r) +
+                                " " +
+                                c[1] +
+                                'Z" fill="' +
+                                paint("r", dome) +
+                                '"/>';
+                            return (
+                                out +
+                                tube(x + 1.5, y + 1.5, 0.14, 0.12, 8, Z + 131, "#e6decf") +
+                                tube(x + 1.5, y + 1.5, 0.1, 0.02, 24, Z + 139, "#f0c75a")
+                            );
+                        }
+                    };
+                }
+                const KINDS = ["statue", "fontaine", "jardins", "stade", "tour", "spatioport"];
+                const designOf = (m) => (KINDS.includes(m.kind) ? KINDS.indexOf(m.kind) : KINDS.length + m.index);
+                const artOf = (m) => MONUMENTS[designOf(m)] || wonder(designOf(m));
+
+                function crane(x, y, h) {
+                    const yellow = lit("#e9b23c", 1);
+                    const top = P(x, y, h + 34);
+                    const mast = P(x, y, h + 54);
+                    const [tip, back] = [
+                        [top[0] + 112, top[1] + 14],
+                        [top[0] - 34, top[1] - 4]
+                    ];
+                    return (
+                        line(P(x, y, Z), mast, yellow, 6) +
+                        line(back, tip, yellow, 5) +
+                        line(mast, tip, yellow, 1.5) +
+                        line(mast, back, yellow, 1.5) +
+                        line([tip[0] - 26, tip[1] - 3], [tip[0] - 26, tip[1] + 34], lit("#555a63"), 1.5) +
+                        '<rect x="' +
+                        (tip[0] - 34) +
+                        '" y="' +
+                        (tip[1] + 34) +
+                        '" width="16" height="11" fill="' +
+                        lit("#c9694c") +
+                        '"/>' +
+                        '<rect x="' +
+                        (back[0] - 5) +
+                        '" y="' +
+                        back[1] +
+                        '" width="14" height="16" fill="' +
+                        lit("#7d838d", 1) +
+                        '"/>'
+                    );
+                }
+
+                let clips = 0;
+                function monumentArt(m, x, y) {
+                    const art = artOf(m);
+                    if (m.state === "done") return art.draw(x, y);
+                    let out = flat(x + 0.25, y + 0.25, 2.5, 2.5, Z, "#cda873");
+                    const posts = [
+                        [0.25, 0.25],
+                        [2.75, 0.25],
+                        [0.25, 2.75],
+                        [2.75, 2.75]
+                    ];
+                    if (m.state === "planned") {
+                        for (const [a, b] of posts)
+                            out += box(x + a - 0.04, y + b - 0.04, 0.08, 0.08, 12, Z, "#c4503f");
+                        return out;
+                    }
+                    // Chantier : le futur monument en transparence, et ce qui est déjà bâti en dessous de la coupe
+                    const bottom = P(x + 2.8, y + 2.8, Z)[1] + 4;
+                    const roofline = P(x + 1.5, y + 1.5, Z + art.h)[1];
+                    const cut = bottom - (bottom - roofline) * Math.min(1, m.raised / m.goal);
+                    const id = "cut" + ++clips;
+                    const left = P(x, y + 3)[0] - 60;
+                    const drawing = art.draw(x, y);
+                    return (
+                        out +
+                        crane(x + 0.35, y + 0.35, art.h) +
+                        '<g opacity="0.24">' +
+                        drawing +
+                        "</g>" +
+                        '<clipPath id="' +
+                        id +
+                        '"><rect x="' +
+                        left +
+                        '" y="' +
+                        cut +
+                        '" width="320" height="' +
+                        (bottom - cut + 10) +
+                        '"/></clipPath>' +
+                        '<g clip-path="url(#' +
+                        id +
+                        ')">' +
+                        drawing +
+                        "</g>"
+                    );
+                }
+
+                // ---------- Maisons des donateurs ----------
+                const WALLS = ["#efe3cc", "#e8c9a4", "#d9e0d2", "#e9c2b2", "#cfdbe3", "#f0d79a"];
+                const ROOFS = ["#c4614a", "#a8483f", "#6d7f8f", "#8a5a44", "#4f7f78"];
+                function houseArt(r, i, x, y) {
+                    const style = r.style || {};
+                    const wall = style.wall || WALLS[(i * 5 + 1) % WALLS.length];
+                    const top = style.roof || ROOFS[(i * 3 + 2) % ROOFS.length];
+                    const door = (u, w, h) =>
+                        poly(
+                            [
+                                P(x + u, r.edge, Z),
+                                P(x + u + w, r.edge, Z),
+                                P(x + u + w, r.edge, Z + h),
+                                P(x + u, r.edge, Z + h)
+                            ],
+                            lit("#6b4434", 1)
+                        );
+                    const chimney = (h) => box(x + 0.72, y + 0.32, 0.13, 0.13, 13, Z + h, "#b5654c");
+                    // Bandeau clair entre les étages
+                    const ledge = (inset, h) =>
+                        box(
+                            x + inset - 0.03,
+                            y + inset - 0.03,
+                            1.31 - inset * 2,
+                            1.31 - inset * 2,
+                            2,
+                            Z + h,
+                            "#f7efdf"
+                        );
+                    r = { ...r, edge: y + [0.9, 1.05, 1.1, 1.1, 1.15][r.tier] };
+                    const shape = [
+                        () =>
+                            box(x + 0.3, y + 0.3, 0.6, 0.6, 15, Z, style.wall || "#c2925f", { rows: 1, cols: 2 }) +
+                            door(0.52, 0.15, 11) +
+                            chimney(18) +
+                            roof(x + 0.2, y + 0.2, 0.8, 0.8, 17, Z + 15, top),
+                        () =>
+                            box(x + 0.2, y + 0.2, 0.85, 0.85, 26, Z, wall, { rows: 1, cols: 3 }) +
+                            door(0.55, 0.16, 15) +
+                            chimney(32) +
+                            roof(x + 0.08, y + 0.08, 1.09, 1.09, 25, Z + 26, top),
+                        () =>
+                            box(x + 0.15, y + 0.15, 0.95, 0.95, 54, Z, wall, { rows: 3, cols: 3 }) +
+                            door(0.53, 0.2, 13) +
+                            ledge(0.15, 54) +
+                            roof(x + 0.12, y + 0.12, 1.01, 1.01, 16, Z + 56, top),
+                        () =>
+                            box(x + 0.15, y + 0.15, 0.95, 0.95, 88, Z, wall, { rows: 6, cols: 3 }) +
+                            door(0.53, 0.2, 12) +
+                            ledge(0.15, 88) +
+                            box(x + 0.35, y + 0.35, 0.55, 0.55, 13, Z + 90, top) +
+                            ball(x + 0.28, y + 0.95, Z + 94, 4, "#6fa84c") +
+                            ball(x + 0.95, y + 0.95, Z + 94, 4, "#87b552"),
+                        () =>
+                            box(x + 0.1, y + 0.1, 1.05, 1.05, 94, Z, wall, { rows: 7, cols: 4 }) +
+                            door(0.5, 0.25, 12) +
+                            ledge(0.1, 94) +
+                            box(x + 0.25, y + 0.25, 0.75, 0.75, 38, Z + 96, wall, { rows: 3, cols: 3 }) +
+                            ledge(0.25, 134) +
+                            roof(x + 0.25, y + 0.25, 0.75, 0.75, 28, Z + 136, style.roof || "#e0a93f")
+                    ][r.tier];
+                    let out = shape() + gardenArt(style.garden, x, y);
+                    if (r.you) {
+                        out += flagArt(x, y, [36, 55, 74, 105, 166][r.tier] + Z);
+                    }
+                    return out;
+                }
+                const HOUSE_HEIGHT = [22, 38, 60, 100, 150];
+
+                // Jardin acheté, au bord avant de la parcelle
+                function gardenArt(kind, x, y) {
+                    const corners = [
+                        [1.24, 0.12],
+                        [0.12, 1.24],
+                        [1.22, 1.22]
+                    ].map(([a, b]) => [x + a, y + b]);
+                    if (kind === "sapins") return corners.map(([a, b]) => tree(a, b, Z, 0.55, true)).join("");
+                    if (kind === "lanternes") {
+                        return corners
+                            .map(([a, b]) => {
+                                const top = P(a, b, Z + 11);
+                                return (
+                                    line(P(a, b, Z), top, lit("#4a5260", 1), 1.6) +
+                                    disc(top, 12, 12, "url(#glow)") +
+                                    disc(top, 3.4, 4, "#ffb950")
+                                );
+                            })
+                            .join("");
+                    }
+                    if (kind === "fontaine") {
+                        const [a, b] = corners[2];
+                        const [cx, cy] = P(a, b, Z + 6);
+                        return (
+                            tube(a, b, 0.24, 0.26, 6, Z, "#e2d9c7") +
+                            disc([cx, cy], 9, 4.5, night ? "#4fb3d9" : "#8fdcec") +
+                            line([cx, cy], [cx, cy - 13], "#ffffff", 2.4, 'class="jet"')
+                        );
+                    }
+                    if (kind !== "fleurs") return "";
+                    let out = "";
+                    for (let k = 0; k < 6; k++) {
+                        const color = ["#f27f98", "#ffe08a", "#b98be0"][k % 3];
+                        for (const [a, b] of [
+                            [x + 1.23, y + 0.14 + k * 0.2],
+                            [x + 0.14 + k * 0.2, y + 1.23]
+                        ])
+                            out += ball(a, b, Z + 2, 3.6, "#5d9a48") + disc(P(a, b, Z + 5), 2.3, 2.3, lit(color));
+                    }
+                    return out;
+                }
+
+                /*
+                ---------- Entreprises ----------
+                Un bâtiment par entreprise, à sa couleur : atelier, usine, bureaux, tour, siège
+                */
+                const BRANDS = ["#d9694f", "#3f8fb5", "#e0a63a", "#5a9e76", "#8a6cb8"];
+                const FIRM_HEIGHT = [22, 62, 66, 106, 178];
+                function firmArt(f, i, x, y) {
+                    const brand = f.color || BRANDS[i % BRANDS.length];
+                    const glass = { color: "#cfe6ee" };
+                    const slab = (inset, z) =>
+                        box(x + inset, y + inset, 1.25 - inset * 2, 1.25 - inset * 2, 4, z, brand);
+                    const art = [
+                        () =>
+                            box(x + 0.15, y + 0.25, 0.95, 0.75, 17, Z, "#d8cfc0", { rows: 1, cols: 3 }) +
+                            box(x + 0.12, y + 0.22, 1.01, 0.81, 4, Z + 17, brand),
+                        () =>
+                            box(x + 0.1, y + 0.1, 1.05, 1.05, 28, Z, "#cdbfae", { rows: 1, cols: 4 }) +
+                            slab(0.08, Z + 28) +
+                            tube(x + 0.38, y + 0.38, 0.1, 0.08, 32, Z + 32, "#b5654c") +
+                            tube(x + 0.75, y + 0.38, 0.1, 0.08, 24, Z + 32, "#b5654c") +
+                            disc(P(x + 0.32, y + 0.38, Z + 74), 7, 5, "#ffffff", 'opacity="0.55"') +
+                            disc(P(x + 0.2, y + 0.38, Z + 84), 9, 6, "#ffffff", 'opacity="0.35"'),
+                        () =>
+                            box(x + 0.15, y + 0.15, 0.95, 0.95, 56, Z, "#8ea6b8", { rows: 4, cols: 4, ...glass }) +
+                            slab(0.12, Z + 56) +
+                            box(x + 0.35, y + 0.35, 0.4, 0.4, 8, Z + 60, "#dfe5e8"),
+                        () =>
+                            box(x + 0.12, y + 0.12, 1.01, 1.01, 14, Z, brand) +
+                            box(x + 0.18, y + 0.18, 0.89, 0.89, 86, Z + 14, "#7f9db5", { rows: 7, cols: 4, ...glass }) +
+                            slab(0.15, Z + 100),
+                        () =>
+                            box(x + 0.08, y + 0.08, 1.09, 1.09, 16, Z, brand) +
+                            box(x + 0.14, y + 0.14, 0.97, 0.97, 84, Z + 16, "#6f93b3", { rows: 7, cols: 4, ...glass }) +
+                            slab(0.11, Z + 100) +
+                            box(x + 0.28, y + 0.28, 0.69, 0.69, 46, Z + 104, "#7ea3c0", {
+                                rows: 4,
+                                cols: 3,
+                                ...glass
+                            }) +
+                            slab(0.25, Z + 150) +
+                            tube(x + 0.62, y + 0.62, 0.05, 0.01, 26, Z + 154, "#e6ecef")
+                    ][f.tier]();
+                    return art + (f.you ? flagArt(x, y, FIRM_HEIGHT[f.tier] + 8 + Z) : "");
+                }
+
+                // Drapeau doré au sommet de ce qui appartient au joueur
+                function flagArt(x, y, h) {
+                    const [a, b] = [P(x + 0.62, y + 0.62, h - 8), P(x + 0.62, y + 0.62, h + 22)];
+                    return (
+                        line(a, b, lit("#f4efe6"), 2) + poly([b, [b[0] + 18, b[1] + 6], [b[0], b[1] + 12]], "#f7c948")
+                    );
+                }
+
+                // Plan de la ville : le même que celui de la 3D (web/city3d/plan.js)
+                const { PITCH, COLS, LOTS, shoreline } = window.cityPlan;
+                const layout = () => window.cityPlan.layout(state);
+                const outline = (points, z) => points.map(([x, y]) => P(x, y, z));
+
+                function wavesArt(rows) {
+                    let out = "";
+                    for (let i = 0; i < 34; i++) {
+                        const p = P(
+                            ((i * 7.3) % (COLS * PITCH + 24)) - 12,
+                            ((i * 11.9) % (rows * PITCH + 24)) - rows * PITCH - 8,
+                            -30
+                        );
+                        out +=
+                            '<path class="wave" style="animation-delay:-' +
+                            (i % 7) +
+                            's" d="M' +
+                            p[0].toFixed(0) +
+                            " " +
+                            p[1].toFixed(0) +
+                            'q7 -5 14 0t14 0" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="' +
+                            (night ? 0.16 : 0.5) +
+                            '"/>';
+                    }
+                    return out;
+                }
+                function boat(x, y, color, flip) {
+                    return (
+                        '<g transform="translate(' +
+                        x.toFixed(0) +
+                        " " +
+                        y.toFixed(0) +
+                        ") scale(" +
+                        (flip ? -1 : 1) +
+                        ' 1)"><g class="boat">' +
+                        disc([0, 9], 26, 6, "#0d3550", 'opacity="0.25"') +
+                        '<path d="M-22 0H24L15 11H-14Z" fill="' +
+                        lit(color) +
+                        '"/><path d="M-22 0H24L22 3H-20Z" fill="' +
+                        lit("#fff6e4") +
+                        '"/>' +
+                        '<path d="M1 -48V-3H-19Q-4 -20 1 -48Z" fill="' +
+                        lit("#fffaf0") +
+                        '"/><path d="M4 -42Q20 -22 21 -4H4Z" fill="' +
+                        lit("#f3ddc0", 1) +
+                        '"/>' +
+                        line([2.5, -51], [2.5, 1], lit("#7a5237"), 2) +
+                        "</g></g>"
+                    );
+                }
+
+                let island = null; // limites à l'écran, pour le cadrage
+                function groundArt(rows, blocks) {
+                    const beach = shoreline(rows, 0.75);
+                    const edge = outline(shoreline(rows, 1), -24);
+                    const xs = edge.map((p) => p[0]);
+                    island = {
+                        left: Math.min(...xs),
+                        right: Math.max(...xs),
+                        bottom: Math.max(...edge.map((p) => p[1]))
+                    };
+
+                    let out = wavesArt(rows);
+                    // Eau peu profonde, écume, plage
+                    out += poly(outline(shoreline(rows, 2.5), -24), night ? "#2c5c86" : "#9fe6d8", 'opacity="0.3"');
+                    out += poly(outline(shoreline(rows, 1.6), -24), night ? "#3a7299" : "#c0f2e2", 'opacity="0.45"');
+                    out += poly(
+                        outline(beach, -23),
+                        "none",
+                        'class="foam" stroke="#ffffff" stroke-width="9" stroke-linejoin="round" opacity="' +
+                            (night ? 0.3 : 0.8) +
+                            '"'
+                    );
+                    out += poly(outline(beach, -23), lit("#d9bd86", 1)) + poly(outline(beach, -19), lit("#f3dfb0"));
+                    // Falaise, puis prairie
+                    const meadow = shoreline(rows, 0);
+                    out += poly(outline(meadow, -20), "#2b2350", 'opacity="0.18" transform="translate(-9 3)"');
+                    for (let z = -19; z < 0; z += 2)
+                        out += poly(outline(meadow, z), lit(z < -7 ? "#b98d62" : "#7fa04c", 1));
+                    out += poly(outline(meadow, 0), lit("#a5c965"));
+
+                    // Rues
+                    out += flat(
+                        -1.12,
+                        -(rows - 1) * PITCH - 1.12,
+                        COLS * PITCH + 1.24,
+                        rows * PITCH + 1.24,
+                        0,
+                        "#d9d2c2"
+                    );
+                    out += flat(-1, -(rows - 1) * PITCH - 1, COLS * PITCH + 1, rows * PITCH + 1, 0, "#747b88");
+                    const dash = 'stroke-dasharray="8 12" opacity="0.8"';
+                    for (let c = 0; c <= COLS; c++)
+                        out += line(
+                            P(c * PITCH - 0.5, 3.5 - rows * PITCH),
+                            P(c * PITCH - 0.5, 3.5),
+                            lit("#f3ead2"),
+                            1.6,
+                            dash
+                        );
+                    for (let r = 0; r <= rows; r++)
+                        out += line(
+                            P(-0.5, 3.5 - r * PITCH),
+                            P(COLS * PITCH - 0.5, 3.5 - r * PITCH),
+                            lit("#f3ead2"),
+                            1.6,
+                            dash
+                        );
+                    for (const { x, y } of blocks) {
+                        for (let k = 0; k < 5; k++) {
+                            out += flat(x + 2.55, y + 3.12 + k * 0.17, 0.32, 0.09, 0, "#f3ead2"); // passages piétons
+                            out += flat(x + 3.12 + k * 0.17, y + 2.55, 0.09, 0.32, 0, "#f3ead2");
+                        }
+                    }
+
+                    // Îlots : trottoir, pelouse, allées ou esplanade
+                    for (const { x, y, monument, homes, firms } of blocks) {
+                        const m = state.monuments[monument];
+                        out += box(x, y, 3, 3, Z, 0, "#ded7c8") + flat(x + 0.12, y + 0.12, 2.76, 2.76, Z, "#a9cf6b");
+                        if (homes !== null) {
+                            out +=
+                                flat(x + 1.38, y + 0.12, 0.24, 2.76, Z, "#ecdcb4") +
+                                flat(x + 0.12, y + 1.38, 2.76, 0.24, Z, "#ecdcb4");
+                        } else if (firms !== null) {
+                            out +=
+                                flat(x + 0.12, y + 0.12, 2.76, 2.76, Z, "#c9ccd0") +
+                                flat(x + 1.42, y + 0.12, 0.16, 2.76, Z, "#e9e6dc") +
+                                flat(x + 0.12, y + 1.42, 2.76, 0.16, Z, "#e9e6dc");
+                        } else if (m?.state === "done" && m.kind !== "jardins") {
+                            out += flat(x + 0.3, y + 0.3, 2.4, 2.4, Z, "#eadfc8");
+                            for (let k = 1; k < 6; k++) {
+                                const tile = lit("#cbbd9f");
+                                out += line(
+                                    P(x + 0.3 + k * 0.4, y + 0.3, Z),
+                                    P(x + 0.3 + k * 0.4, y + 2.7, Z),
+                                    tile,
+                                    0.8
+                                );
+                                out += line(
+                                    P(x + 0.3, y + 0.3 + k * 0.4, Z),
+                                    P(x + 2.7, y + 0.3 + k * 0.4, Z),
+                                    tile,
+                                    0.8
+                                );
+                            }
+                        }
+                        for (let k = 0; k < 14; k++) {
+                            const u = (k * 0.618 + x * 0.37) % 1;
+                            const [fx, fy] = k % 2 ? [0.16 + u * 2.68, 0.2] : [0.2, 0.16 + u * 2.68];
+                            out += disc(
+                                P(x + fx, y + fy, Z + 1),
+                                1.8,
+                                1.8,
+                                lit(["#f28ca0", "#fff3c9", "#f5b84c", "#c79be0"][k % 4])
+                            );
+                        }
+                        if (night) {
+                            const pool = (px, py, r) => disc(P(px, py, Z), r, r / 2, "url(#glow)");
+                            out += pool(x + 2.94, y + 0.06, 46) + pool(x + 0.06, y + 2.94, 46);
+                            if (m?.state === "done") out += pool(x + 1.5, y + 1.5, 120);
+                        }
+                    }
+                    return out;
+                }
+
+                // Toutes les ombres sont réunies dans un seul calque : elles se fondent sans se cumuler
+                function shadowsArt(blocks) {
+                    let out = "";
+                    const cast = (x, y, size, h) => {
+                        const reach = Math.min(1.7, h * 0.013);
+                        const [a, b] = [reach * 0.92, reach * 0.3];
+                        const [u, v] = [x + size, y + size];
+                        out += poly(
+                            [
+                                P(x, y, 3),
+                                P(u, y, 3),
+                                P(u, v, 3),
+                                P(u - a, v + b, 3),
+                                P(x - a, v + b, 3),
+                                P(x - a, y + b, 3)
+                            ],
+                            "#1c2348"
+                        );
+                    };
+                    for (const { x, y, monument, homes, firms } of blocks) {
+                        const m = state.monuments[monument];
+                        if (m && m.state !== "planned") {
+                            const built = m.state === "done" ? 1 : m.raised / m.goal;
+                            for (const [dx, dy, size, h] of SHADOWS[designOf(m)] || WONDER_SHADOW)
+                                if (built > 0.02) cast(x + dx, y + dy, size, h * built);
+                        }
+                        if (monument !== null) continue;
+                        LOTS.forEach(([a, b], k) => {
+                            const r = firms === null ? state.residents[homes + k] : state.firms[firms + k];
+                            const heights = firms === null ? HOUSE_HEIGHT : FIRM_HEIGHT;
+                            if (r) cast(x + 0.38 + a * 1.35, y + 0.38 + b * 1.35, 0.9, heights[r.tier]);
+                        });
+                    }
+                    return out;
+                }
+
+                // Arbres et rochers sur la prairie, autour des rues ; front : devant la ville
+                function shoreArt(rows, front) {
+                    let out = "";
+                    const back = -(rows - 1) * PITCH - 1;
+                    shoreline(rows, -0.42)
+                        .map(([x, y], i) => ({ x, y, i }))
+                        .filter(({ x, y }) => (y > 4.2 || x > COLS * PITCH + 0.25) === front)
+                        .filter(({ x, y }) => x < -1.3 || x > COLS * PITCH + 0.3 || y > 4.3 || y < back - 0.3)
+                        .sort((a, b) => a.x + a.y - (b.x + b.y))
+                        .forEach(({ x, y, i }) => {
+                            if (i % 5 === 0) out += tree(x, y, 0, 0.95 + (i % 3) * 0.12, i % 2 === 0);
+                            else if (i % 5 === 2) out += ball(x, y, 4, 5 + (i % 3), LEAVES[i % 4]);
+                            else if (i % 11 === 0) out += disc(P(x, y, 2), 6, 4.5, paint("r", "#b9b2a6"));
+                        });
+                    return out;
+                }
+
+                function cloudsArt(rows) {
+                    const top = P(0, -rows * PITCH)[1];
+                    return [
+                        [-760, -20, 1.2],
+                        [330, -150, 1],
+                        [900, 20, 1.3],
+                        [-1150, 330, 0.9]
+                    ]
+                        .map(
+                            ([x, y, s], i) =>
+                                '<g class="cloud" style="animation-duration:' +
+                                (70 + i * 17) +
+                                's"><g transform="translate(' +
+                                x +
+                                " " +
+                                (top + y) +
+                                ") scale(" +
+                                s +
+                                ')">' +
+                                disc([0, 0], 62, 17, "#ffffff") +
+                                disc([-22, -13], 27, 21, "#ffffff") +
+                                disc([14, -20], 34, 27, "#ffffff") +
+                                disc([42, -7], 23, 15, "#ffffff") +
+                                "</g></g>"
+                        )
+                        .join("");
+                }
+
+                /*
+                ---------- Voitures ----------
+                Chacune tourne autour d'un pâté d'îlots. À chaque image, elle est replacée entre les
+                îlots qui sont derrière elle et ceux qui sont devant, pour passer derrière les bâtiments.
+                */
+                const CAR_COLORS = [
+                    "#e2574c",
+                    "#f3b53f",
+                    "#4f8fc9",
+                    "#f4efe4",
+                    "#5fae8b",
+                    "#8b6fc0",
+                    "#e2574c",
+                    "#f4efe4"
+                ];
+                const still = matchMedia("(prefers-reduced-motion: reduce)");
+                const travelled = CAR_COLORS.map((_, i) => i * 7.7);
+                let cars = [];
+                let depths = []; // [{ sum, node }] premier élément de chaque îlot, de l'arrière vers l'avant
+
+                function carArt(color, axis, ahead) {
+                    const [l, w] = [0.46, 0.22];
+                    const part = (len, wid, h, z, c, win) =>
+                        axis === "x"
+                            ? box(-len / 2, -wid / 2, len, wid, h, z, c, win)
+                            : box(-wid / 2, -len / 2, wid, len, h, z, c, win);
+                    const nose = (side) => (axis === "x" ? P((ahead * l) / 2, side, 4) : P(side, (ahead * l) / 2, 4));
+                    const lights = [-0.06, 0.06].map((s) => disc(nose(s), 1.7, 1.7, "#fff2b8")).join("");
+                    const beam = night
+                        ? disc(axis === "x" ? P(ahead * 0.55, 0) : P(0, ahead * 0.55), 17, 9, "url(#glow)")
+                        : "";
+                    return (
+                        disc([-3, 1], 15, 6, "#1c2348", 'opacity="0.25"') +
+                        beam +
+                        (ahead < 0 ? lights : "") +
+                        part(l, w, 6, 2, color) +
+                        part(l * 0.55, w * 0.86, 5, 8, mix(color, "#26334d", 0.55)) +
+                        part(l * 0.5, w * 0.8, 1.5, 12, color) +
+                        (ahead > 0 ? lights : "")
+                    );
+                }
+                function makeCars(rows) {
+                    return CAR_COLORS.map((color, i) => {
+                        const [c0, r0] = [i % (COLS - 1), (i * 2) % Math.max(1, rows - 1)];
+                        const [c1, r1] = [Math.min(COLS, c0 + 2 + (i % 2)), Math.min(rows, r0 + 1 + (i % 3))];
+                        const lane = i % 2 ? 0.21 : -0.21; // on roule à droite, dans un sens ou dans l'autre
+                        const node = document.createElementNS(SVG, "g");
+                        node.setAttribute("class", "car");
+                        return {
+                            node,
+                            index: i,
+                            way: "",
+                            slot: -1,
+                            reverse: lane < 0,
+                            speed: 0.75 + (i % 4) * 0.14,
+                            x0: c0 * PITCH - 0.5 - lane,
+                            x1: c1 * PITCH - 0.5 + lane,
+                            y0: 3.5 - r1 * PITCH - lane,
+                            y1: 3.5 - r0 * PITCH + lane,
+                            art: {
+                                x1: carArt(color, "x", 1),
+                                "x-1": carArt(color, "x", -1),
+                                y1: carArt(color, "y", 1),
+                                "y-1": carArt(color, "y", -1)
+                            }
+                        };
+                    });
+                }
+                function moveCar(car) {
+                    const [w, d] = [car.x1 - car.x0, car.y1 - car.y0];
+                    const lap = 2 * (w + d);
+                    let t = travelled[car.index] % lap;
+                    if (car.reverse) t = lap - t;
+                    const sign = car.reverse ? -1 : 1;
+                    let [x, y, way] = [car.x0, car.y0 + t - 2 * w - d, "y" + sign];
+                    if (t < w) [x, y, way] = [car.x0 + t, car.y1, "x" + sign];
+                    else if (t < w + d) [x, y, way] = [car.x1, car.y1 - (t - w), "y" + -sign];
+                    else if (t < 2 * w + d) [x, y, way] = [car.x1 - (t - w - d), car.y0, "x" + -sign];
+                    if (way !== car.way) {
+                        car.way = way;
+                        car.node.innerHTML = car.art[way];
+                    }
+                    const p = P(x, y);
+                    car.node.setAttribute("transform", "translate(" + p[0].toFixed(1) + " " + p[1].toFixed(1) + ")");
+                    const next = depths.findIndex((b) => b.sum + 3 > x + y);
+                    if (next !== car.slot) {
+                        car.slot = next;
+                        $("city").insertBefore(car.node, next < 0 ? $("front") : depths[next].node);
+                    }
+                }
+                let lastFrame = 0;
+                function animate(now) {
+                    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+                    lastFrame = now;
+                    if (!still.matches) {
+                        for (const car of cars) {
+                            travelled[car.index] += car.speed * dt;
+                            moveCar(car);
+                        }
+                    }
+                    requestAnimationFrame(animate);
+                }
+                requestAnimationFrame(animate);
+
+                // Feu d'artifice au-dessus d'un monument qui vient d'être terminé, ou de la ville pendant la fête
+                const celebrate = (index) => fireworks($("city").querySelector('[data-id="m' + index + '"]'), 7);
+                function fireworks(target, count) {
+                    if (still.matches || !target) return;
+                    const box = target.getBBox();
+                    const colors = PARTY;
+                    let out = "";
+                    for (let b = 0; b < count; b++) {
+                        const [cx, cy] = [box.x + box.width * (0.1 + ((b * 0.37) % 0.8)), box.y - 20 - ((b * 47) % 90)];
+                        let rays = "";
+                        for (let k = 0; k < 16; k++) {
+                            const a = (k / 16) * Math.PI * 2;
+                            const at = (r) => [Math.cos(a) * r, Math.sin(a) * r];
+                            rays += line(at(30), at(46 + (k % 2) * 12), colors[(b + (k % 2)) % colors.length], 3.5);
+                        }
+                        out +=
+                            '<g transform="translate(' +
+                            cx +
+                            " " +
+                            cy +
+                            ')"><g class="burst" style="animation-delay:' +
+                            b * 0.42 +
+                            's">' +
+                            rays +
+                            "</g></g>";
+                    }
+                    const sky = decor(out);
+                    $("city").append(sky);
+                    setTimeout(() => sky.remove(), 6000);
+                }
+
+                setInterval(() => {
+                    if (!["nouvelan", "anniversaire"].includes(state?.party?.id) || document.hidden) return;
+                    if (view3d) return view3d.celebrate(view3d.randomPlot(), 3);
+                    const targets = $("city").querySelectorAll(".plot");
+                    fireworks(targets[Math.floor(Math.random() * targets.length)], 3);
+                }, 4000);
+
+                function plot(id, label, shapes, halo) {
+                    const g = document.createElementNS(SVG, "g");
+                    g.setAttribute("class", "plot" + (selected === id ? " selected" : ""));
+                    g.setAttribute("tabindex", "0");
+                    g.setAttribute("role", "button");
+                    g.setAttribute("aria-label", label);
+                    g.dataset.id = id;
+                    const [x, y, s] = halo;
+                    g.innerHTML =
+                        '<polygon class="halo" points="' +
+                        [P(x, y, Z), P(x + s, y, Z), P(x + s, y + s, Z), P(x, y + s, Z)].join(" ") +
+                        '"/>' +
+                        '<g class="art">' +
+                        shapes +
+                        "</g>";
+                    return g;
+                }
+                const decor = (html) => {
+                    const g = document.createElementNS(SVG, "g");
+                    g.innerHTML = html;
+                    return g;
+                };
+
+                const STATES = { done: "construit", current: "en travaux", planned: "plus tard" };
+
+                function drawCity(fresh = []) {
+                    const { rows, blocks } = layout();
+                    if (view3d) {
+                        view3d.build({ state, rows, blocks, shoreline, LOTS, PITCH, COLS, season }, fresh);
+                        return;
+                    }
+                    paints.clear();
+                    const ground = decor(groundArt(rows, blocks));
+                    const shadows = decor(shadowsArt(blocks));
+                    shadows.setAttribute("opacity", night ? 0.3 : 0.24);
+                    const nodes = [ground, shadows, decor(shoreArt(rows, false))];
+                    depths = [];
+                    for (const { x, y, monument, homes, firms } of blocks) {
+                        // Les deux lampadaires sont aux coins gauche et droit : ils ne croisent aucun bâtiment
+                        const lamps = decor(lamp(x + 2.94, y + 0.06) + lamp(x + 0.06, y + 2.94) + garland(x, y, rows));
+                        depths.push({ sum: x + y, node: lamps });
+                        nodes.push(lamps);
+                        const m = monument === null ? null : state.monuments[monument];
+                        if (m) {
+                            const node = plot("m" + m.index, m.name + ", " + STATES[m.state], monumentArt(m, x, y), [
+                                x + 0.12,
+                                y + 0.12,
+                                2.76
+                            ]);
+                            if (fresh.includes(m.index)) node.classList.add("fresh");
+                            nodes.push(node);
+                            continue;
+                        }
+                        if (monument !== null) {
+                            nodes.push(
+                                decor(
+                                    tree(x + 1, y + 0.8, Z, 1.2) +
+                                        tree(x + 2.1, y + 1.1, Z, 1, true) +
+                                        tree(x + 0.8, y + 1.9, Z) +
+                                        tree(x + 1.7, y + 2.2, Z, 1.1)
+                                )
+                            );
+                            continue;
+                        }
+                        LOTS.forEach(([a, b], k) => {
+                            const [hx, hy] = [x + 0.2 + a * 1.35, y + 0.2 + b * 1.35];
+                            if (firms !== null) {
+                                const f = state.firms[firms + k];
+                                nodes.push(
+                                    f
+                                        ? plot(
+                                              "b" + (firms + k),
+                                              "Entreprise " + f.name,
+                                              firmArt(f, firms + k, hx, hy),
+                                              [hx, hy, 1.25]
+                                          )
+                                        : decor(tree(hx + 0.62, hy + 0.62, Z, 0.9))
+                                );
+                                return;
+                            }
+                            const n = homes + k;
+                            const r = state.residents[n];
+                            nodes.push(
+                                r
+                                    ? plot("h" + n, "Maison de " + r.name, houseArt(r, n, hx, hy), [hx, hy, 1.25])
+                                    : decor(
+                                          tree(hx + 0.4, hy + 0.35, Z, 1, n % 3 === 0) +
+                                              (n % 2
+                                                  ? tree(hx + 0.9, hy + 0.8, Z, 0.75)
+                                                  : ball(hx + 0.85, hy + 0.85, Z + 4, 5, LEAVES[n % 4]))
+                                      )
+                            );
+                        });
+                    }
+                    const front = decor(
+                        shoreArt(rows, true) +
+                            boat(island.left + 120, island.bottom - 50, "#d8574a") +
+                            boat(island.right - 90, island.bottom - 90, "#3f7fae", true)
+                    );
+                    front.id = "front";
+                    const clouds = decor(cloudsArt(rows));
+                    clouds.setAttribute("class", "clouds");
+                    nodes.push(front, clouds);
+
+                    cars = makeCars(rows);
+                    const defs = document.createElementNS(SVG, "defs");
+                    defs.innerHTML =
+                        '<radialGradient id="glow"><stop offset="0" stop-color="#ffd98a" stop-opacity="0.6"/><stop offset="1" stop-color="#ffb35c" stop-opacity="0"/></radialGradient>' +
+                        [...paints.values()].join("");
+
+                    const focused = document.activeElement?.dataset?.id;
+                    $("city").replaceChildren(defs, ...nodes);
+                    cars.forEach(moveCar);
+                    if (focused)
+                        $("city")
+                            .querySelector('[data-id="' + focused + '"]')
+                            ?.focus({ preventScroll: true });
+                    fresh.forEach(celebrate);
+                }
+
+                // ---------- Caméra ----------
+                const cam = { x: 0, y: 0, scale: 1 }; // centre (unités du dessin) et pixels par unité
+                let touched = false;
+                const svg = $("city");
+                function applyCam() {
+                    const { width, height } = svg.getBoundingClientRect();
+                    const [w, h] = [width / cam.scale, height / cam.scale];
+                    svg.setAttribute("viewBox", [cam.x - w / 2, cam.y - h / 2, w, h].join(" "));
+                }
+                function fitAll() {
+                    if (view3d) return view3d.fit();
+                    const { width, height } = svg.getBoundingClientRect();
+                    const { left, right, bottom } = island;
+                    // Sommet du plus haut bâtiment, grue comprise
+                    const top = Math.min(...[...svg.querySelectorAll(".plot")].map((g) => g.getBBox().y));
+                    cam.x = (left + right) / 2;
+                    cam.y = (top + bottom) / 2;
+                    cam.scale = Math.min(width / (right - left + 60), height / (bottom - top + 60));
+                    touched = false;
+                    applyCam();
+                }
+                function zoomAt(factor, clientX, clientY) {
+                    if (view3d) return view3d.zoom(factor);
+                    const r = svg.getBoundingClientRect();
+                    const [dx, dy] =
+                        clientX === undefined
+                            ? [0, 0]
+                            : [clientX - r.left - r.width / 2, clientY - r.top - r.height / 2];
+                    const next = Math.min(4, Math.max(0.2, cam.scale * factor));
+                    cam.x += dx / cam.scale - dx / next;
+                    cam.y += dy / cam.scale - dy / next;
+                    cam.scale = next;
+                    touched = true;
+                    applyCam();
+                }
+
+                const pointers = new Map();
+                let moved = 0;
+                svg.addEventListener("pointerdown", (e) => {
+                    if (!pointers.size) moved = 0;
+                    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+                });
+                window.addEventListener("pointermove", (e) => {
+                    const prev = pointers.get(e.pointerId);
+                    if (!prev) return;
+                    const others = [...pointers].filter(([id]) => id !== e.pointerId).map(([, p]) => p);
+                    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+                    const [dx, dy] = [e.clientX - prev[0], e.clientY - prev[1]];
+                    moved += Math.hypot(dx, dy);
+                    if (moved < 6 || !state) return;
+                    svg.classList.add("dragging");
+                    touched = true;
+                    // À deux doigts, chacun compte pour moitié dans le déplacement
+                    cam.x -= dx / cam.scale / pointers.size;
+                    cam.y -= dy / cam.scale / pointers.size;
+                    if (others.length === 1) {
+                        const [ox, oy] = others[0];
+                        const before = Math.hypot(prev[0] - ox, prev[1] - oy);
+                        const after = Math.hypot(e.clientX - ox, e.clientY - oy);
+                        if (before > 10) zoomAt(after / before, (e.clientX + ox) / 2, (e.clientY + oy) / 2);
+                    }
+                    applyCam();
+                });
+                for (const type of ["pointerup", "pointercancel"]) {
+                    window.addEventListener(type, (e) => {
+                        pointers.delete(e.pointerId);
+                        if (!pointers.size) svg.classList.remove("dragging");
+                    });
+                }
+                svg.addEventListener(
+                    "wheel",
+                    (e) => {
+                        e.preventDefault();
+                        if (state) zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+                    },
+                    { passive: false }
+                );
+                svg.addEventListener("click", (e) => {
+                    if (moved >= 6) return; // c'était un déplacement
+                    const id = e.target.closest(".plot")?.dataset.id;
+                    if (id) select(id);
+                });
+                svg.addEventListener("keydown", (e) => {
+                    const id = e.target.dataset?.id;
+                    if (!id || (e.key !== "Enter" && e.key !== " ")) return;
+                    e.preventDefault();
+                    select(id);
+                });
+                $("zoom-in").onclick = () => state && zoomAt(1.3);
+                $("zoom-out").onclick = () => state && zoomAt(1 / 1.3);
+                $("recenter").onclick = () => state && fitAll();
+                new ResizeObserver(() => state && !view3d && (touched ? applyCam() : fitAll())).observe(svg);
+                new ResizeObserver(() => state && view3d && !view3d.touched && fitAll()).observe($("city3d"));
+
+                // dark : 0 en plein jour, 1 la nuit ; entre les deux, le soleil est bas
+                function setNight(dark) {
+                    const changed = night !== dark > 0.6;
+                    night = dark > 0.6;
+                    document.body.classList.toggle("night", night);
+                    $("light").textContent = !followSky ? "Vraie heure" : night ? "Jour" : "Nuit";
+                    if (view3d) view3d.setNight(dark);
+                    else if (state && changed) drawCity();
+                }
+                // Heure et saison de Paris ; ?saison=hiver&heure=18&fete=halloween dans l'adresse pour en essayer d'autres
+                const wanted = new URLSearchParams(location.search);
+                const PREVIEWS = {
+                    nouvelan: "🎆 Aperçu : Nouvel An",
+                    anniversaire: "🎂 Aperçu : anniversaire du serveur",
+                    halloween: "🎃 Aperçu : Halloween",
+                    valentin: "💝 Aperçu : Saint-Valentin"
+                };
+                const forced = {
+                    party: wanted.get("fete"),
+                    season: wanted.get("saison"),
+                    hour: wanted.has("heure") ? Number(wanted.get("heure")) : undefined
+                };
+                function followClock() {
+                    if (!window.cityClock) return;
+                    const clock = window.cityClock(new Date(), forced);
+                    season = clock.season;
+                    if (followSky) setNight(clock.dark);
+                }
+                $("light").onclick = () => {
+                    followSky = !followSky;
+                    if (followSky) followClock();
+                    else setNight(night ? 0 : 1);
+                };
+
+                // ---------- Panneau ----------
+                const HOUSES = ["une cabane", "une maison", "un immeuble", "une tour", "un gratte-ciel"];
+                const FIRMS = ["un atelier", "une usine", "des bureaux", "une tour", "un siège social"];
+                const days = (ms) => {
+                    const h = Math.ceil(ms / 3600000);
+                    return h >= 48 ? Math.floor(h / 24) + " jours" : h + " h";
+                };
+                function select(id, move = false) {
+                    selected = id;
+                    removing = null;
+                    view3d?.select(id, move);
+                    for (const el of svg.querySelectorAll(".plot"))
+                        el.classList.toggle("selected", el.dataset.id === id);
+                    renderPanel();
+                    // La fiche est en haut du panneau ; sur téléphone, la ville est au-dessus
+                    document.querySelector("aside").scrollTop = 0;
+                    if (move) window.scrollTo({ top: 0 });
+                }
+                const nameOf = (x) => (x.you ? "Toi" : x.name === UNKNOWN ? "Un habitant" : x.name);
+                const visit = (home) => select("h" + home, true);
+
+                // Remplace le contenu d'une liste, seulement s'il a changé (pour garder le focus)
+                const drawn = new Map();
+                function fill(id, data, make) {
+                    const sign = JSON.stringify(data);
+                    if (drawn.get(id) === sign) return;
+                    drawn.set(id, sign);
+                    $(id).replaceChildren(...data.map(make));
+                }
+                // Ligne avec un visage ; elle mène à la maison si la personne en a une
+                function personRow(person, home, lines, end) {
+                    const li = document.createElement("li");
+                    if (person.you) li.className = "you";
+                    const row = document.createElement(home === null ? "div" : "button");
+                    row.className = "row";
+                    if (home !== null) {
+                        row.type = "button";
+                        row.title = "Aller voir sa maison";
+                        row.onclick = () => visit(home);
+                    }
+                    const who = document.createElement("div");
+                    who.className = "who";
+                    lines.filter(Boolean).forEach((text, i) => {
+                        const line = document.createElement("span");
+                        line.textContent = text;
+                        if (i) line.className = "sub";
+                        who.append(line);
+                    });
+                    row.append(face(person), who);
+                    if (end) row.append(end);
+                    li.append(row);
+                    return li;
+                }
+
+                // ---------- Journal ----------
+                const NEWS = {
+                    objectif: (n) => ["🎯 L'objectif de la semaine est réussi : ", short(n.amount), " réunis !"],
+                    don: (n) => [n.you ? "Tu as donné " : nameOf(n) + " a donné ", short(n.amount)],
+                    construit: (n) => [
+                        n.text + " est construit",
+                        n.name ? ", surtout grâce à " + (n.you ? "toi" : nameOf(n)) : ""
+                    ],
+                    choix: (n) => [
+                        "Le serveur a choisi " + n.text,
+                        " avec " + n.amount + (n.amount > 1 ? " votes" : " vote")
+                    ],
+                    style: (n) => [n.you ? "Tu as redécoré ta maison" : nameOf(n) + " a redécoré sa maison"],
+                    mot: (n) => [n.you ? "Tu as laissé un mot" : nameOf(n) + " a laissé un mot"]
+                };
+                function ago(at) {
+                    const minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+                    if (minutes < 1) return "à l'instant";
+                    if (minutes < 60) return minutes + " min";
+                    if (minutes < 1440) return Math.floor(minutes / 60) + " h";
+                    return Math.floor(minutes / 1440) + " j";
+                }
+                const CITY = { name: "Ville", avatar: null };
+                function newsRow(n) {
+                    const time = document.createElement("time");
+                    time.textContent = n.since;
+                    time.dateTime = new Date(n.at).toISOString();
+                    const text = NEWS[n.type](n).join("");
+                    const home = n.home ?? null;
+                    const person = n.name ? { ...n, avatar: state.residents[home]?.avatar, you: false } : CITY;
+                    return personRow(person, home, [text], time);
+                }
+                function renderNews() {
+                    const known = state.journal.filter((n) => NEWS[n.type]).slice(0, 6);
+                    $("news").hidden = !known.length;
+                    fill(
+                        "journal",
+                        known.map((n) => ({ ...n, since: ago(n.at) })),
+                        newsRow
+                    );
+                }
+
+                // ---------- Visites et livre d'or ----------
+                const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+                function renderVisits() {
+                    $("neighbours").hidden = !state.residents.length;
+                    const search = plain($("search").value.trim());
+                    const all = state.residents.map((r, home) => ({ ...r, home }));
+                    // Sans recherche : d'abord ceux qui ont laissé un mot
+                    const found = search
+                        ? all.filter((r) => plain(nameOf(r)).includes(search))
+                        : [...all.filter((r) => r.word && !r.you), ...all.filter((r) => !r.word && !r.you)];
+                    fill("visits", found.slice(0, search ? 12 : 5), (r) =>
+                        personRow(r, r.home, [
+                            nameOf(r) + (r.streak ? " 🔥 " + r.streak : ""),
+                            r.word && "« " + r.word + " »"
+                        ])
+                    );
+                    if (!found.length && search) $("visits").textContent = "Personne à ce nom en ville.";
+
+                    const mine = state.residents.some((r) => r.you);
+                    $("go-home").hidden = $("word-form").hidden = !mine;
+                    $("word").maxLength = state.wordMax;
+                    // Ne pas écraser ce que le joueur est en train d'écrire
+                    if ($("word").dataset.saved !== state.word) {
+                        $("word").dataset.saved = state.word;
+                        $("word").value = state.word;
+                    }
+                }
+                $("search").addEventListener("input", () => {
+                    drawn.delete("visits");
+                    if (state) renderVisits();
+                });
+                $("go-home").onclick = () => visit(state.residents.findIndex((r) => r.you));
+
+                // Envoie une action simple (mot, vote) et affiche la réponse du bot ; true si elle est acceptée
+                async function act(body, path) {
+                    if (sending || expired || !state) return false;
+                    sending = true;
+                    try {
+                        const data = await request("POST", body, path);
+                        if (!data) return false;
+                        receive(data.state);
+                        toast(data.error || data.message);
+                        return !data.error;
+                    } catch {
+                        toast("Le bot n'a pas répondu. Réessaie dans un instant.");
+                        return false;
+                    } finally {
+                        sending = false;
+                    }
+                }
+                $("word-form").addEventListener("submit", async (e) => {
+                    e.preventDefault();
+                    const text = $("word").value.trim();
+                    if (!text && !state.word) return toast("Écris d'abord un petit mot.");
+                    if (await act({ text }, "/mot")) visit(state.residents.findIndex((r) => r.you));
+                });
+                let removing = null; // mot qu'un admin est sur le point d'effacer
+                $("detail-remove").onclick = async () => {
+                    const { id } = state.residents[Number(selected.slice(1))];
+                    if (removing !== id) {
+                        removing = id;
+                        return renderPanel();
+                    }
+                    removing = null;
+                    await act({ remove: id }, "/mot");
+                };
+
+                // ---------- Vote ----------
+                function renderVote() {
+                    $("vote").hidden = !state.ballot.length;
+                    const next = state.monuments[state.current + 1];
+                    $("vote-text").textContent =
+                        "Il coûtera " +
+                        short(next.goal) +
+                        " et donnera " +
+                        pct(next.bonus) +
+                        ", peu importe le choix. Le vote s'arrête quand le chantier actuel est fini.";
+                    fill("ballot", state.ballot, (c) => {
+                        const b = document.createElement("button");
+                        b.type = "button";
+                        b.setAttribute("aria-pressed", String(c.mine));
+                        const [name, votes] = [document.createElement("span"), document.createElement("span")];
+                        name.textContent = c.emoji + " " + c.name;
+                        votes.className = "sub num";
+                        votes.textContent = c.votes + (c.votes > 1 ? " votes" : " vote");
+                        b.append(name, votes);
+                        b.onclick = () => !c.mine && act({ kind: c.kind, rank: state.current }, "/vote");
+                        return b;
+                    });
+                }
+                function renderWeek() {
+                    const { target, raised, reached, left, mine, needed, reward } = state.week;
+                    const prize = short(reward.money) + " et " + reward.xp + " XP";
+                    $("week-fill").style.transform = "scaleX(" + Math.min(1, raised / target) + ")";
+                    $("week-text").textContent = reached
+                        ? "C'est réussi ! On a réuni " + short(raised) + " ensemble."
+                        : "On a réuni " + short(raised) + " sur " + short(target) + ". Il reste " + days(left) + ".";
+                    $("week-mine").textContent =
+                        mine >= needed
+                            ? "Tu participes : tu recevras " +
+                              prize +
+                              (reached ? " à la fin de la semaine." : " si on y arrive.")
+                            : "Donne encore " +
+                              short(needed - mine, Math.ceil) +
+                              " cette semaine et tu recevras " +
+                              prize +
+                              (reached ? " dimanche soir." : " si on y arrive.");
+                    const { current, today } = state.streak;
+                    const least = short(state.minDonation);
+                    $("streak").textContent = !current
+                        ? "🔥 Donne un peu chaque jour, même " + least + " : la régularité rapporte des titres."
+                        : "🔥 " +
+                          current +
+                          " jour" +
+                          (current > 1 ? "s" : "") +
+                          (current > 1 ? " de dons d'affilée. " : " de don. ") +
+                          (today ? "À demain !" : "Donne aujourd'hui, même " + least + ", pour continuer.");
+                }
+
+                function detailOf(id) {
+                    const n = Number(id.slice(1));
+                    if (id[0] === "h") {
+                        const r = state.residents[n];
+                        if (!r) return null;
+                        return {
+                            name: r.you ? "Ta maison" : "Chez " + (r.name === UNKNOWN ? "un habitant" : r.name),
+                            text:
+                                (r.you ? "Tu as donné " : "A donné ") +
+                                short(r.amount) +
+                                (r.you ? " à la ville, tu habites " : " à la ville et habite ") +
+                                HOUSES[r.tier] +
+                                "." +
+                                (r.streak ? " 🔥 " + r.streak + " jours de dons d'affilée." : ""),
+                            word: r.word,
+                            removable: r.id
+                        };
+                    }
+                    if (id[0] === "b") {
+                        const f = state.firms[n];
+                        if (!f) return null;
+                        return {
+                            name: f.name,
+                            text:
+                                (f.you ? "C'est ton entreprise" : "C'est l'entreprise " + by(f.owner)) +
+                                ", installée dans " +
+                                FIRMS[f.tier] +
+                                ". Le bâtiment grandit quand elle s'améliore."
+                        };
+                    }
+                    const m = state.monuments[n];
+                    if (!m) return null;
+                    const gain = pct(m.bonus) + " sur /work et /daily";
+                    const text = {
+                        done: () =>
+                            "Construit le " +
+                            new Date(m.completedAt).toLocaleDateString("fr-FR", {
+                                day: "numeric",
+                                month: "long",
+                                year: "numeric"
+                            }) +
+                            (m.architect
+                                ? ", surtout grâce à " + (m.architect === UNKNOWN ? "un habitant" : m.architect)
+                                : "") +
+                            ". " +
+                            (m.bonusLeft > 0
+                                ? "Il donne " + gain + " à tout le monde, encore " + days(m.bonusLeft) + "."
+                                : "Son bonus de 7 jours est passé, mais ceux qui l'ont construit gardent " +
+                                  pct(state.lifetime.step) +
+                                  " à vie."),
+                        current: () =>
+                            "On a déjà réuni " +
+                            short(m.raised) +
+                            " sur " +
+                            short(m.goal) +
+                            ". Une fois fini, il donnera " +
+                            gain +
+                            " à tout le monde pendant 7 jours.",
+                        planned: () =>
+                            (m.index === state.current + 1 && state.ballot.length
+                                ? "C'est vous qui choisissez : le vote est ouvert. Il faudra "
+                                : "Pas encore commencé. Il faudra ") +
+                            short(m.goal) +
+                            ", et il donnera " +
+                            gain +
+                            " à tout le monde pendant 7 jours."
+                    }[m.state]();
+                    return { name: m.emoji + " " + m.name, text };
+                }
+
+                function renderPanel() {
+                    const m = state.monuments[state.current];
+                    const ratio = m.raised / m.goal;
+                    const finished = state.monuments.filter((x) => x.state === "done").length;
+                    const people = state.residents.length;
+                    const s = (n) => (n > 1 ? "s" : "");
+                    $("summary").textContent = people
+                        ? people +
+                          " habitant" +
+                          s(people) +
+                          " et " +
+                          finished +
+                          " monument" +
+                          s(finished) +
+                          " construit" +
+                          s(finished)
+                        : "Une île toute neuve, qui attend ses premiers habitants";
+
+                    const { me } = state;
+                    const known = me.name !== UNKNOWN;
+                    $("hello").textContent = known ? "Salut " + me.name + " !" : "Salut !";
+                    $("hello-text").textContent = state.donated
+                        ? "Merci pour tes " + short(state.donated) + ". Ta maison est en ville."
+                        : "Au premier don, ta maison apparaît en ville.";
+                    const meSign = me.name + (me.avatar || "");
+                    if ($("my-face").dataset.sign !== meSign) {
+                        $("my-face").dataset.sign = meSign;
+                        $("my-face").replaceChildren(face(me));
+                    }
+                    $("party").hidden = !state.party;
+                    $("party").textContent = state.party?.text ?? "";
+                    renderWeek();
+                    $("site-name").textContent = m.emoji + " " + m.name;
+                    $("site-fill").style.transform = "scaleX(" + ratio + ")";
+                    const missing = m.goal - m.raised;
+                    // Arrondi vers le bas : jamais « 100 % » avant la fin
+                    $("site-left").textContent = m.raised
+                        ? "On en est à " +
+                          (Math.floor(ratio * 1000) / 10).toLocaleString("fr-FR") +
+                          " %. Il manque " +
+                          short(missing, Math.ceil) +
+                          "."
+                        : "Tout reste à faire : il faut " + short(missing, Math.ceil) + ".";
+                    $("site-gain").textContent =
+                        "Quand ce sera fini, tout le monde aura " +
+                        pct(m.bonus) +
+                        " sur /work et /daily pendant 7 jours." +
+                        (state.bonus
+                            ? " Les monuments déjà construits donnent " + pct(state.bonus) + " en ce moment."
+                            : "");
+                    $("wallet").textContent =
+                        "Tu as " +
+                        short(state.money) +
+                        " en poche. Ce que tu donnes ne revient pas, alors garde de quoi vivre.";
+                    finish.textContent = state.money >= missing ? "Finir le chantier" : "Tout ce que j'ai";
+
+                    const life = state.lifetime;
+                    const [step, kept] = [
+                        pct(life.step),
+                        life.total ? "Tu gardes " + pct(life.total) + " à vie. " : ""
+                    ];
+                    $("lifetime").textContent =
+                        life.total >= life.max
+                            ? "Tu gardes " + pct(life.total) + " à vie, c'est le maximum. Bravo !"
+                            : life.given >= life.needed
+                              ? kept + "Grâce à ton aide ici, tu gagneras " + step + " à vie quand ce sera fini."
+                              : kept +
+                                "Donne encore " +
+                                short(life.needed - life.given, Math.ceil) +
+                                " à ce chantier et tu gagneras " +
+                                step +
+                                " à vie quand il sera fini.";
+                    renderHouse();
+                    renderVote();
+                    renderNews();
+                    renderVisits();
+
+                    const info = selected && detailOf(selected);
+                    $("detail").hidden = !info;
+                    if (info) {
+                        $("detail-name").textContent = info.name;
+                        $("detail-text").textContent = info.text;
+                        $("detail-word").hidden = !info.word;
+                        $("detail-word").textContent = info.word ? "« " + info.word + " »" : "";
+                        $("detail-remove").hidden = !info.removable;
+                        $("detail-remove").textContent =
+                            info.removable && removing === info.removable ? "Oui, l'effacer" : "Effacer ce mot";
+                    }
+
+                    fill("donors", state.donors, (d) => {
+                        const amount = document.createElement("span");
+                        amount.textContent = short(d.amount);
+                        amount.title = cash(d.amount);
+                        amount.className = "num";
+                        return personRow(d, d.home, [nameOf(d)], amount);
+                    });
+                    if (!state.donors.length) {
+                        const li = document.createElement("li");
+                        li.className = "row sub";
+                        li.textContent = "Personne pour l'instant. Et si tu posais la première pierre ?";
+                        $("donors").replaceChildren(li);
+                    }
+
+                    $("plan").replaceChildren(
+                        // Les terrains libres ne se visitent pas encore
+                        ...state.monuments.slice(0, state.current + 2).map((x) => {
+                            const li = document.createElement("li");
+                            const b = document.createElement("button");
+                            b.type = "button";
+                            b.setAttribute("aria-current", String(selected === "m" + x.index));
+                            const [name, status] = [document.createElement("span"), document.createElement("span")];
+                            name.textContent = x.emoji + " " + x.name;
+                            status.textContent = STATES[x.state];
+                            status.className = x.state === "done" ? "done" : "sub";
+                            b.append(name, status);
+                            b.onclick = () => select("m" + x.index, true);
+                            li.append(b);
+                            return li;
+                        })
+                    );
+                }
+
+                // Boutique de la maison. Un style payant demande un deuxième clic.
+                let buying = null;
+                let buyTimer = 0;
+                let shopSign = "";
+                function renderHouse() {
+                    $("house").hidden = !state.house;
+                    const sign = JSON.stringify([state.house, buying]);
+                    if (!state.house || sign === shopSign) return;
+                    shopSign = sign;
+                    const focused = document.activeElement?.dataset?.style;
+                    $("house-parts").replaceChildren(
+                        ...state.house.flatMap(({ part, name, items }) => {
+                            const title = document.createElement("p");
+                            title.textContent = name;
+                            const list = document.createElement("div");
+                            list.className = "styles";
+                            list.append(...items.map((item) => styleButton(part, item)));
+                            return [title, list];
+                        })
+                    );
+                    if (focused)
+                        $("house-parts")
+                            .querySelector('[data-style="' + focused + '"]')
+                            ?.focus();
+                }
+                function styleButton(part, item) {
+                    const key = part + ":" + item.id;
+                    const b = document.createElement("button");
+                    b.type = "button";
+                    b.dataset.style = key;
+                    b.setAttribute("aria-pressed", String(item.active));
+                    if (item.color) {
+                        const swatch = document.createElement("span");
+                        swatch.className = "swatch";
+                        swatch.style.background = item.color;
+                        b.append(swatch);
+                    }
+                    const price = item.owned ? "" : ", " + short(item.price);
+                    b.append(buying === key ? "L'acheter " + cash(item.price) + " ?" : item.name + price);
+                    b.classList.toggle("confirm", buying === key);
+                    b.onclick = () => chooseStyle(part, item, key);
+                    return b;
+                }
+                function setBuying(key) {
+                    clearTimeout(buyTimer);
+                    buying = key;
+                    if (key) buyTimer = setTimeout(() => setBuying(null), 10_000);
+                    renderHouse();
+                }
+                async function chooseStyle(part, item, key) {
+                    if (sending || expired || item.active) return;
+                    if (!item.owned && item.price > state.money)
+                        return toast("Il te manque " + short(item.price - state.money, Math.ceil) + " pour l'acheter.");
+                    if (!item.owned && buying !== key) return setBuying(key);
+                    setBuying(null);
+                    sending = true;
+                    try {
+                        const data = await request("POST", { part, item: item.id }, "/maison");
+                        if (!data) return;
+                        receive(data.state);
+                        toast(data.error || data.message);
+                    } catch {
+                        toast("Le bot n'a pas répondu. Regarde si ta maison a changé avant de recommencer.");
+                    } finally {
+                        sending = false;
+                    }
+                }
+
+                function receive(next, fresh = []) {
+                    const first = !state;
+                    const count = state && layout().rows;
+                    if (PREVIEWS[forced.party]) next.party = { id: forced.party, text: PREVIEWS[forced.party] };
+                    state = next;
+                    // On ne redessine la ville que si elle a changé
+                    const sign = JSON.stringify([
+                        season,
+                        next.monuments.map((m) => [m.state, m.kind, Math.floor((m.raised / m.goal) * 200)]),
+                        next.residents.map((r) => [r.name, r.tier, r.you, r.style, Boolean(r.word)]),
+                        next.firms,
+                        next.party
+                    ]);
+                    if (sign !== signature) {
+                        signature = sign;
+                        drawCity(fresh);
+                    }
+                    if (first || (!(view3d ? view3d.touched : touched) && count !== layout().rows)) fitAll();
+                    renderPanel();
+                }
+
+                // ---------- Dons ----------
+                const parseAmount = () => Number($("amount").value.replace(/[\s.,]/g, "")) || 0;
+                for (const n of [10_000, 100_000, 1_000_000]) {
+                    const b = document.createElement("button");
+                    b.type = "button";
+                    b.textContent = "+ " + short(n);
+                    b.onclick = () => ($("amount").value = fmt(parseAmount() + n));
+                    $("presets").append(b);
+                }
+                // Confirmation d'un gros don, dans le bouton lui-même
+                const BIG_GIFT = 1_000_000;
+                let confirming = null;
+                let confirmTimer = 0;
+                function askConfirm(amount) {
+                    clearTimeout(confirmTimer);
+                    confirming = amount;
+                    $("send").textContent = amount ? "Oui, je donne" : "Donner";
+                    $("send").classList.toggle("confirm", Boolean(amount));
+                    $("confirm").hidden = !amount;
+                    if (!amount) return;
+                    $("confirm").textContent =
+                        "Tu donnes " +
+                        cash(amount) +
+                        " ? Il te restera " +
+                        cash(state.money - amount) +
+                        ", et tu ne pourras pas les reprendre.";
+                    confirmTimer = setTimeout(() => askConfirm(null), 10_000);
+                }
+                $("amount").addEventListener("input", () => askConfirm(null));
+                $("presets").addEventListener("click", () => askConfirm(null));
+
+                const finish = document.createElement("button");
+                finish.type = "button";
+                finish.textContent = "Finir";
+                finish.title = "Tout ce qu'il manque, ou tout ce que tu as en poche";
+                finish.onclick = () => {
+                    if (!state) return;
+                    const m = state.monuments[state.current];
+                    $("amount").value = fmt(Math.min(state.money, Math.max(state.minDonation, m.goal - m.raised)));
+                };
+                $("presets").append(finish);
+
+                let toastTimer = 0;
+                function toast(text) {
+                    $("toast").textContent = text;
+                    $("toast").hidden = false;
+                    clearTimeout(toastTimer);
+                    toastTimer = setTimeout(() => ($("toast").hidden = true), 5000);
+                }
+
+                async function request(method, body, path = "") {
+                    const res = await fetch(api + path, {
+                        method,
+                        headers: body ? { "Content-Type": "application/json" } : undefined,
+                        body: body ? JSON.stringify(body) : undefined,
+                        cache: "no-store"
+                    });
+                    if (res.status === 404) {
+                        expired = true;
+                        $("expired").hidden = false;
+                        return null;
+                    }
+                    if (!res.ok && res.status !== 409) throw new Error("HTTP " + res.status);
+                    return res.json();
+                }
+
+                $("form").addEventListener("submit", async (e) => {
+                    e.preventDefault();
+                    if (sending || expired || !state) return;
+                    const amount = parseAmount();
+                    if (!Number.isSafeInteger(amount) || amount < state.minDonation) {
+                        return toast("Il faut donner au moins " + cash(state.minDonation) + ".");
+                    }
+                    // Gros don : un deuxième clic est demandé, l'argent versé ne revient pas
+                    const big = amount >= BIG_GIFT || amount > state.money / 2;
+                    if (big && amount <= state.money && confirming !== amount) return askConfirm(amount);
+                    askConfirm(null);
+                    sending = true;
+                    $("send").disabled = true;
+                    try {
+                        const data = await request("POST", { amount });
+                        if (!data) return;
+                        receive(data.state, data.completed || []);
+                        if (data.error) return toast(data.error);
+                        $("amount").value = "";
+                        const built = (data.completed || []).map((i) => data.state.monuments[i].name);
+                        toast(
+                            (built.length
+                                ? "🎉 C'est construit : " + built.join(", ") + ". Bravo à tous !"
+                                : "Merci ! " + short(amount) + " de plus pour le chantier.") +
+                                (data.titles?.length
+                                    ? (data.titles.length > 1 ? " Tu gagnes les titres " : " Tu gagnes le titre ") +
+                                      data.titles.join(", ") +
+                                      "."
+                                    : "")
+                        );
+                    } catch {
+                        toast("Le bot n'a pas répondu. Regarde si ton don est passé avant de recommencer.");
+                    } finally {
+                        sending = false;
+                        $("send").disabled = false;
+                    }
+                });
+
+                async function refresh() {
+                    if (expired || sending || document.hidden) return;
+                    try {
+                        const data = await request("GET");
+                        if (data && !sending) receive(data);
+                    } catch {
+                        if (!state)
+                            $("summary").textContent = "Le bot ne répond pas. On réessaie dans quelques secondes…";
+                    }
+                }
+                // La 3D si l'appareil le permet, sinon le dessin en 2D
+                function show3d(on) {
+                    $("city3d").hidden = !on;
+                    svg.toggleAttribute("hidden", on);
+                    $("tip").hidden = true;
+                }
+                function start3d() {
+                    if (window.createCity3D) {
+                        show3d(true);
+                        view3d = window.createCity3D($("city3d"), {
+                            onSelect: (id) => select(id),
+                            onHover(id, x, y) {
+                                const info = id && detailOf(id);
+                                $("tip").hidden = !info;
+                                if (!info) return;
+                                const r = $("city3d").getBoundingClientRect();
+                                $("tip").textContent = info.name;
+                                $("tip").style.left = x - r.left + "px";
+                                $("tip").style.top = y - r.top + "px";
+                            },
+                            onLost() {
+                                view3d = null;
+                                show3d(false);
+                                if (state) drawCity();
+                                if (state) fitAll();
+                            }
+                        });
+                    }
+                    if (!view3d) show3d(false);
+                }
+                start3d();
+                setNight(0);
+                followClock();
+                setInterval(followClock, 60_000);
+                refresh();
+                setInterval(refresh, 8000);
+                document.addEventListener("visibilitychange", refresh);
+            })();
+        </script>
+    </body>
+</html>

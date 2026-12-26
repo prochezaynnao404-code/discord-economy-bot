@@ -147,6 +147,10 @@ module.exports = {
                             name: ev.TYPES.pluie,
                             value: `Chaque clic : ${range(R.pluie)} (${ev.CONFIG.RAIN_MAX} places)`
                         },
+                        {
+                            name: ev.TYPES.artifice,
+                            value: `Chaque clic : ${range(R.artifice)} (${ev.CONFIG.RAIN_MAX} places) · du 31 décembre au 6 janvier`
+                        },
                         { name: ev.TYPES.anagramme, value: `Première bonne réponse : ${range(R.anagramme)}` },
                         { name: ev.TYPES.calcul, value: `Première bonne réponse : ${range(R.calcul)}` },
                         {

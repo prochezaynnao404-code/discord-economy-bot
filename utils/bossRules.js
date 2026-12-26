@@ -64,11 +64,11 @@ const BOSSES = {
         intro: "Le Robot banquier a planté : il veut saisir tous les comptes du serveur !",
         hitLines: ["ERREUR 404 : défense introuvable !", "Des étincelles jaillissent !", "Un boulon saute !"]
     },
-    pere_noel: {
-        name: "Père Noël maléfique",
-        emoji: "🎅",
-        intro: "Le Père Noël maléfique a volé tous les cadeaux du serveur !",
-        hitLines: ["Ho ho… AÏE !", "Un cadeau tombe de sa hotte !", "Ses rennes prennent peur !"]
+    gardien_temps: {
+        name: "Gardien du Temps",
+        emoji: "🕛",
+        intro: "Le Gardien du Temps a bloqué l'horloge : sans vous, minuit ne sonnera jamais !",
+        hitLines: ["Une aiguille se tord !", "Les engrenages grincent…", "Il perd quelques secondes !"]
     }
 };
 

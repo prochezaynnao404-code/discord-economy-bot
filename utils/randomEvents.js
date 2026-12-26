@@ -13,6 +13,7 @@ const { syncTitles, newTitlesText } = require("./titles");
 const { normalize, scramble } = require("./work"); // mêmes règles que les mini-jeux de /work
 const mentions = require("./mentions");
 const { luckyFor } = require("./luck");
+const { CONFETTI, isNewYear, newYearState } = require("./newYear");
 
 /*
 ==================================================
@@ -26,6 +27,8 @@ const { luckyFor } = require("./luck");
   🔤 Anagramme : le premier qui retrouve le mot
   🧮 Calcul mental : le premier qui donne le résultat
   🗝️ Coffre mystère : le premier qui l'ouvre (gros lot… ou piège)
+  🎆 Feu d'artifice : comme la pluie, en plus généreux ; au hasard
+     seulement pendant le Nouvel An (31 décembre au 6 janvier)
 ==================================================
 */
 
@@ -41,6 +44,7 @@ const CONFIG = {
     REWARDS: {
         camion: [8_000, 25_000],
         pluie: [1_500, 4_000],
+        artifice: [4_000, 10_000],
         anagramme: [10_000, 20_000],
         calcul: [8_000, 18_000],
         coffre: [10_000, 40_000],
@@ -54,7 +58,8 @@ const TYPES = {
     pluie: "🌧️ Pluie de billets",
     anagramme: "🔤 Anagramme",
     calcul: "🧮 Calcul mental",
-    coffre: "🗝️ Coffre mystère"
+    coffre: "🗝️ Coffre mystère",
+    artifice: "🎆 Feu d'artifice"
 };
 
 const WORDS = [
@@ -275,11 +280,11 @@ async function runCoffre(economy, channel) {
     });
 }
 
-async function runPluie(economy, channel) {
-    const title = TYPES.pluie;
-    const text = `Il pleut des billets ! Clique pour en attraper (${CONFIG.RAIN_DURATION / 1000} s, ${CONFIG.RAIN_MAX} places).`;
+// Tous ceux qui cliquent gagnent quelque chose
+async function everyoneClicks(economy, channel, { title, intro, label, emoji, range, over, onCatch = () => "" }) {
+    const text = `${intro} (${CONFIG.RAIN_DURATION / 1000} s, ${CONFIG.RAIN_MAX} places).`;
     const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId("event_rain").setLabel("Attraper").setEmoji("💸").setStyle(ButtonStyle.Success)
+        new ButtonBuilder().setCustomId("event_rain").setLabel(label).setEmoji(emoji).setStyle(ButtonStyle.Success)
     );
     const message = await announce(channel, { embeds: [embed(title, text)], components: [row] });
     const gains = new Map();
@@ -295,11 +300,15 @@ async function runPluie(economy, channel) {
         if (gains.size >= CONFIG.RAIN_MAX) {
             return click.reply({ content: "❌ Trop tard, il n'y a plus rien !", flags: EPHEMERAL }).catch(() => {});
         }
-        const amount = randInt(...CONFIG.REWARDS.pluie);
+        const amount = randInt(...range);
         gains.set(click.user.id, amount);
+        const extra = onCatch(click.user.id);
         const { titles } = reward(economy, click.user.id, amount);
         await click
-            .reply({ content: `💸 Tu attrapes **${money(amount)}** !${titles ? `\n${titles}` : ""}`, flags: EPHEMERAL })
+            .reply({
+                content: `${emoji} Tu attrapes **${money(amount)}** !${extra}${titles ? `\n${titles}` : ""}`,
+                flags: EPHEMERAL
+            })
             .catch(() => {});
         if (gains.size >= CONFIG.RAIN_MAX) collector.stop("full");
     });
@@ -311,8 +320,8 @@ async function runPluie(economy, channel) {
                 embed(
                     title,
                     lines.length
-                        ? `🌤️ La pluie est finie ! ${lines.length} chanceux :\n${lines.join("\n")}`
-                        : "🌤️ La pluie est finie… et personne n'a rien attrapé.",
+                        ? `${over} ! ${lines.length} chanceux :\n${lines.join("\n")}`
+                        : `${over}… et personne n'a rien attrapé.`,
                     lines.length ? "Green" : "Grey"
                 )
             ],
@@ -321,6 +330,32 @@ async function runPluie(economy, channel) {
         })
         .catch(() => {});
 }
+
+const runPluie = (economy, channel) =>
+    everyoneClicks(economy, channel, {
+        title: TYPES.pluie,
+        intro: "Il pleut des billets ! Clique pour en attraper",
+        label: "Attraper",
+        emoji: "💸",
+        range: CONFIG.REWARDS.pluie,
+        over: "🌤️ La pluie est finie"
+    });
+
+const runArtifice = (economy, channel) =>
+    everyoneClicks(economy, channel, {
+        title: TYPES.artifice,
+        intro: "Un feu d'artifice illumine le serveur et des étincelles d'or retombent ! Clique pour en attraper",
+        label: "Attraper une étincelle",
+        emoji: "🎇",
+        range: CONFIG.REWARDS.artifice,
+        over: "🌌 Le bouquet final est passé",
+        onCatch(userId) {
+            const state = newYearState();
+            if (state.phase !== "ouvert") return "";
+            economy.newYear.addConfetti(userId, state.edition, CONFETTI.artifice);
+            return ` 🎊 +${CONFETTI.artifice} confettis`;
+        }
+    });
 
 async function runAnagramme(economy, channel) {
     const word = pick(WORDS);
@@ -342,11 +377,21 @@ async function runCalcul(economy, channel) {
     });
 }
 
-const RUNNERS = { camion: runCamion, pluie: runPluie, anagramme: runAnagramme, calcul: runCalcul, coffre: runCoffre };
+const RUNNERS = {
+    camion: runCamion,
+    pluie: runPluie,
+    anagramme: runAnagramme,
+    calcul: runCalcul,
+    coffre: runCoffre,
+    artifice: runArtifice
+};
+
+// Types tirés au hasard : le feu d'artifice est réservé au Nouvel An (toujours possible avec /evenements lancer)
+const availableTypes = (now = Date.now()) => Object.keys(RUNNERS).filter((t) => t !== "artifice" || isNewYear(now));
 
 // Lance un événement (type au hasard si non précisé). Plusieurs peuvent tourner en même temps ;
 // false si le serveur en a déjà CONFIG.MAX_RUNNING en cours
-async function launchEvent(economy, channel, type = pick(Object.keys(RUNNERS))) {
+async function launchEvent(economy, channel, type = pick(availableTypes())) {
     const guildId = channel.guild.id;
     const count = running.get(guildId) || 0;
     if (count >= CONFIG.MAX_RUNNING) return false;
@@ -400,8 +445,8 @@ function startRandomEvents(client, economy) {
 const runningCount = (guildId) => running.get(guildId) || 0;
 
 // Types au hasard, différents tant que possible
-function randomTypes(n, rng = Math.random) {
-    const all = Object.keys(RUNNERS);
+function randomTypes(n, rng = Math.random, now = Date.now()) {
+    const all = availableTypes(now);
     const out = [];
     let pool = [];
     while (out.length < n) {
@@ -414,6 +459,7 @@ function randomTypes(n, rng = Math.random) {
 module.exports = {
     CONFIG,
     runningCount,
+    availableTypes,
     randomTypes,
     TYPES,
     WORDS,

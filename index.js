@@ -16,6 +16,9 @@ const { startAuctions } = require("./utils/auction");
 const { startRoleRentals } = require("./utils/styleRoles");
 const { startWelcome } = require("./utils/welcome");
 const { startRandomEvents } = require("./utils/randomEvents");
+const { startNewYear } = require("./utils/newYearParty");
+const { startCity } = require("./utils/cityPanel");
+const { startCityNews } = require("./utils/cityNews");
 const { startTournaments } = require("./utils/tournament");
 const { startBoss } = require("./utils/boss");
 const { applyBonus } = require("./utils/levels");
@@ -25,6 +28,7 @@ const { mountDrawRoutes } = require("./web/drawRoutes");
 const { mountChessRoutes } = require("./web/chessRoutes");
 const { mountFactoryRoutes } = require("./web/factoryRoutes");
 const { mountBossRoutes } = require("./web/bossRoutes");
+const { mountCityRoutes } = require("./web/cityRoutes");
 const { syncCommandsOnStartup } = require("./utils/deployCommands");
 
 const ECO = config.ECONOMY;
@@ -45,6 +49,8 @@ mountChessRoutes(app);
 mountFactoryRoutes(app);
 // Arène du boss de serveur (/arene/<lien>), ouverte depuis /boss combattre
 mountBossRoutes(app);
+// Ville des monuments (/ville/<lien>), ouverte depuis /monument ville
+mountCityRoutes(app);
 // PORT (Render…) ou SERVER_PORT (panels Pterodactyl : port ouvert sur internet).
 // Certains hébergeurs mettent 0 quand aucun port n'est attribué : on l'ignore.
 const ASSIGNED_PORT = [process.env.PORT, process.env.SERVER_PORT].map(Number).find((p) => Number.isInteger(p) && p > 0);
@@ -151,6 +157,19 @@ startWelcome(client, economy);
 // =========================
 
 startRandomEvents(client, economy);
+
+// =========================
+// NOUVEL AN (annonce de minuit + bouton Trinquer)
+// =========================
+
+startNewYear(client, economy);
+
+// =========================
+// VILLE DES MONUMENTS (bouton « Visiter la ville », objectif, photo du dimanche, fêtes)
+// =========================
+
+startCity(client, economy);
+startCityNews(client, economy);
 
 // =========================
 // TOURNOIS (boutons d'inscription + résultats des parties)

@@ -45,8 +45,10 @@ function progressText(title, ctx) {
 
 function collectionEmbed(target, user, unlocked, ctx, ownView) {
     const owned = new Set(unlocked.map((u) => u.titleId));
+    // Un titre qui ne s'obtient plus n'apparaît que chez ceux qui l'ont
+    const visible = TITLES.filter((t) => !t.retired || owned.has(t.id));
     const equipped = equippedTitle(user);
-    const total = TITLES.length;
+    const total = visible.length;
 
     const embed = new EmbedBuilder()
         .setTitle(`🎖️ Titres de ${target.username}`)
@@ -56,14 +58,15 @@ function collectionEmbed(target, user, unlocked, ctx, ownView) {
                 `**Collection :** ${owned.size} / ${total} ${miniBar(owned.size / total, 12)}\n` +
                 Object.values(RARITIES)
                     .map((r) => {
-                        const all = TITLES.filter((t) => RARITIES[t.rarity] === r);
+                        const all = visible.filter((t) => RARITIES[t.rarity] === r);
                         return `${r.emoji} ${all.filter((t) => owned.has(t.id)).length}/${all.length}`;
                     })
                     .join("  ")
         );
 
     for (const [key, label] of Object.entries(CATEGORIES)) {
-        const lines = TITLES.filter((t) => t.category === key)
+        const lines = visible
+            .filter((t) => t.category === key)
             .sort((a, b) => RARITIES[a.rarity].order - RARITIES[b.rarity].order)
             .map((t) => {
                 if (owned.has(t.id)) {
@@ -73,7 +76,7 @@ function collectionEmbed(target, user, unlocked, ctx, ownView) {
                 if (t.auction) return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — lot unique des \`/encheres\``;
                 return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — ${t.hint}${ownView ? `\n└ ${progressText(t, ctx)}` : ""}`;
             });
-        embed.addFields({ name: label, value: lines.join("\n"), inline: false });
+        if (lines.length) embed.addFields({ name: label, value: lines.join("\n"), inline: false });
     }
     if (ownView) embed.setFooter({ text: "Les titres débloqués sont gardés pour toujours" });
     return embed;

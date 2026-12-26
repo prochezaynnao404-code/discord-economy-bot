@@ -1,9 +1,12 @@
 const { SlashCommandBuilder } = require("discord.js");
 const { EmbedBuilder } = require("../utils/theme");
 
+const { isBotAdmin } = require("../config");
 const { EPHEMERAL, money } = require("../utils/helpers");
-const { MONUMENT, monumentAt } = require("../utils/monument");
+const { MONUMENT, monumentAt, completionText } = require("../utils/monument");
+const { WEEK_GOAL } = require("../utils/cityGoals");
 const { syncTitles, newTitlesText } = require("../utils/titles");
+const { cityRow, sendCityLink } = require("../utils/cityPanel");
 
 const NO_PINGS = { parse: [] };
 const pct = (x) => `+${Math.round(x * 100)} %`;
@@ -17,9 +20,58 @@ function bar(ratio, size = 16) {
 const medal = (i) => ["🥇", "🥈", "🥉"][i] ?? `**${i + 1}.**`;
 const donorLines = (rows) => rows.map((r, i) => `${medal(i)} <@${r.userId}> — ${money(r.amount)}`).join("\n");
 
-function statusEmbed(economy, now = Date.now()) {
+function lifetimeText(economy, userId, now) {
+    const { lifetime } = economy.monument.bonusFor(userId, now);
+    const { given, needed } = economy.monument.lifetimeProgress(userId);
+    return (
+        `<@${userId}> : **${pct(lifetime)}** sur /work et /daily (maximum ${pct(MONUMENT.LIFETIME_MAX)})\n` +
+        (lifetime >= MONUMENT.LIFETIME_MAX
+            ? "✅ Tu as atteint le maximum."
+            : given >= needed
+              ? `✅ Ton don à ce chantier te donnera **${pct(MONUMENT.LIFETIME_STEP)}** à vie.`
+              : `Donne encore **${money(needed - given)}** à ce chantier pour garder **${pct(MONUMENT.LIFETIME_STEP)}** à vie.`)
+    );
+}
+
+function weekText(economy, userId, now) {
+    const { target, raised, endsAt, reached } = economy.cityGoals.current(now);
+    const { MEMBER_MIN, REWARD } = WEEK_GOAL;
+    const left = MEMBER_MIN - economy.cityGoals.givenBy(userId, now);
+    const reward = `**${money(REWARD.money)}** et **${REWARD.xp} XP**`;
+    return (
+        `\`${bar(raised / target)}\` ${money(raised)} / ${money(target)}, fin ${ts(endsAt)}\n` +
+        (reached ? "✅ Réussi ! " : "") +
+        (left > 0
+            ? `Donne encore **${money(left)}** cette semaine pour participer et gagner ${reward}${reached ? "" : " si on réussit"}.`
+            : `Tu participes : ${reward} pour toi ${reached ? "à la fin de la semaine" : "si on réussit"}.`)
+    );
+}
+
+function streakText(economy, userId, now) {
+    const { current, best, today } = economy.cityGoals.streak(userId, now);
+    const days = (n) => `**${n} jour${n > 1 ? "s" : ""}**`;
+    const small = `même ${money(MONUMENT.MIN_DONATION)}`;
+    if (!current) return `Donne un peu chaque jour (${small}) : tu gagnes des titres à 3, 7, 30 et 100 jours de suite.`;
+    return (
+        `${days(current)} de suite (record : ${days(best)}). ` +
+        (today ? "Reviens demain pour continuer !" : `Donne aujourd'hui, ${small}, pour ne pas la perdre.`)
+    );
+}
+
+// Le monument suivant, ou les projets entre lesquels le serveur vote
+function nextText(economy, index) {
+    const { goal, bonus } = monumentAt(index);
+    const price = `${money(goal)} (${pct(bonus)})`;
+    const known = economy.monument.upcoming();
+    if (known) return `${known.emoji} ${known.name} — ${price}`;
+    const lines = economy.monument
+        .ballot("")
+        .map((c) => `${c.emoji} ${c.name} : **${c.votes}** vote${c.votes > 1 ? "s" : ""}`);
+    return `${lines.join("\n")}\nPrix : ${price}. Vote depuis la ville, avec \`/monument ville\`.`;
+}
+
+function statusEmbed(economy, userId, now = Date.now()) {
     const { monument, raised, bonus, top } = economy.monument.status(now);
-    const next = monumentAt(monument.index + 1);
     const ratio = raised / monument.goal;
     const embed = new EmbedBuilder()
         .setTitle(`${monument.emoji} Monument du serveur : ${monument.name}`)
@@ -39,8 +91,11 @@ function statusEmbed(economy, now = Date.now()) {
                     : "_Aucun : termine le monument pour l'activer_",
                 inline: false
             },
+            { name: "🎯 Objectif de la semaine", value: weekText(economy, userId, now) },
+            { name: "🔥 Ta série de dons", value: streakText(economy, userId, now) },
+            { name: "♾️ Bonus à vie", value: lifetimeText(economy, userId, now) },
             { name: "🏆 Donateurs de ce monument", value: top.length ? donorLines(top) : "_Personne pour l'instant_" },
-            { name: "🔜 Ensuite", value: `${next.emoji} ${next.name} — ${money(next.goal)} (${pct(next.bonus)})` }
+            { name: "🔜 Ensuite", value: nextText(economy, monument.index + 1) }
         )
         .setFooter({ text: "Le plus gros donateur d'un monument terminé reçoit le titre « Grand architecte »" });
     return embed;
@@ -63,6 +118,13 @@ module.exports = {
                         .setMinValue(MONUMENT.MIN_DONATION)
                 )
         )
+        .addSubcommand((s) => s.setName("ville").setDescription("Visiter la ville que le serveur construit (page web)"))
+        .addSubcommand((s) =>
+            s
+                .setName("effacer-mot")
+                .setDescription("Admins du bot : effacer le mot d'un membre dans le livre d'or de la ville")
+                .addUserOption((o) => o.setName("membre").setDescription("Auteur du mot").setRequired(true))
+        )
         .addSubcommand((s) => s.setName("classement").setDescription("Les plus grands mécènes du serveur")),
 
     async execute(interaction) {
@@ -70,7 +132,27 @@ module.exports = {
         const sub = interaction.options.getSubcommand();
 
         if (sub === "voir") {
-            return interaction.reply({ embeds: [statusEmbed(economy)], allowedMentions: NO_PINGS });
+            return interaction.reply({
+                embeds: [statusEmbed(economy, interaction.user.id)],
+                components: cityRow(),
+                allowedMentions: NO_PINGS
+            });
+        }
+
+        if (sub === "ville") return sendCityLink(interaction, economy);
+
+        if (sub === "effacer-mot") {
+            // La ville est commune à tous les serveurs du bot : gérer un serveur ne suffit pas
+            if (!isBotAdmin(interaction.user.id)) {
+                return interaction.reply({ content: "❌ Réservé aux admins du bot.", flags: EPHEMERAL });
+            }
+            const member = interaction.options.getUser("membre");
+            const removed = economy.cityLife.removeWord(member.id);
+            return interaction.reply({
+                content: removed ? `🧹 Le mot de ${member} est effacé.` : `${member} n'a pas laissé de mot.`,
+                flags: EPHEMERAL,
+                allowedMentions: NO_PINGS
+            });
         }
 
         if (sub === "classement") {
@@ -86,7 +168,7 @@ module.exports = {
                         ? done
                               .slice(-10)
                               .map((d) => {
-                                  const m = monumentAt(d.index);
+                                  const m = economy.monument.at(d.index);
                                   return `${m.emoji} ${m.name}${d.topDonor ? ` — architecte <@${d.topDonor}>` : ""}`;
                               })
                               .join("\n")
@@ -110,10 +192,7 @@ module.exports = {
 
         const lines = [`🧱 ${interaction.user} verse **${money(amount)}** au chantier du monument !`];
         for (const m of result.completed) {
-            lines.push(
-                `\n🎉 **${m.emoji} ${m.name} est terminé !** Tout le serveur gagne **${pct(m.bonus)}** sur \`/work\` et \`/daily\` pendant 7 jours.` +
-                    (m.topDonor ? `\n🏗️ Plus gros donateur : <@${m.topDonor}>, nommé **Grand architecte**.` : "")
-            );
+            lines.push(`\n${completionText(m)}`);
         }
         // Titres : le donateur, et les architectes des monuments terminés
         const fresh = syncTitles(economy, interaction.user.id);
@@ -124,7 +203,8 @@ module.exports = {
 
         return interaction.reply({
             content: lines.join("\n"),
-            embeds: [statusEmbed(economy)],
+            embeds: [statusEmbed(economy, interaction.user.id)],
+            components: cityRow(),
             allowedMentions: { users: result.completed.map((m) => m.topDonor).filter(Boolean) }
         });
     }

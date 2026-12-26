@@ -3,7 +3,7 @@ const assert = require("node:assert");
 
 const { Economy } = require("../utils/db");
 const { AUCTION, LOTS, TROPHY, lotInfo, minimumBid, auctionDue } = require("../utils/auction");
-const { MONUMENTS, MONUMENT, monumentAt, activeBonus } = require("../utils/monument");
+const { MONUMENTS, MONUMENT, monumentAt, activeBonus, lifetimeBonus } = require("../utils/monument");
 const { BACKGROUNDS, STYLE } = require("../utils/cosmetics");
 const { TITLE_BY_ID, syncTitles } = require("../utils/titles");
 const { renderThemePreview, renderProfile } = require("../utils/profileRender");
@@ -51,6 +51,49 @@ test("monument : bonus de 7 jours, cumulé et plafonné", () => {
     const w1 = monumentAt(MONUMENTS.length);
     assert.ok(w1.goal > MONUMENTS.at(-1).goal);
     assert.ok(monumentAt(MONUMENTS.length + 1).goal > w1.goal);
+});
+
+test("monument : un prix qui baisse termine le chantier déjà payé, sans perdre le surplus", () => {
+    const eco = new Economy(":memory:");
+    eco.addMoney("a", 1_000);
+    eco.monument.donate("a", 1_000, T0);
+    // Comme si l'ancien prix avait été plus élevé
+    eco.db.prepare("UPDATE monument_state SET raised = ?").run(MONUMENTS[0].goal + 5_000);
+    eco.db.prepare("UPDATE monument_donations SET amount = ?").run(MONUMENTS[0].goal + 5_000);
+    eco.monument.settle(T0);
+    eco.monument.settle(T0);
+    const s = eco.monument.status(T0);
+    assert.strictEqual(s.monument.index, 1);
+    assert.strictEqual(s.raised, 5_000);
+    assert.strictEqual(eco.monument.completed()[0].topDonor, "a");
+    // Le surplus reste au nom du donateur (à l'arrondi près)
+    const carried = eco.monument.topDonors(1)[0];
+    assert.strictEqual(carried.userId, "a");
+    assert.ok(Math.abs(carried.amount - 5_000) <= 1);
+    assert.ok(eco.monument.topDonors(0)[0].amount >= MONUMENTS[0].goal);
+    eco.close();
+});
+
+test("monument : bonus à vie pour ceux qui ont vraiment participé", () => {
+    const eco = new Economy(":memory:");
+    const give = (id, amount) => {
+        eco.addMoney(id, amount);
+        eco.monument.donate(id, amount, T0);
+    };
+    const goal = MONUMENTS[0].goal;
+    const needed = goal * MONUMENT.LIFETIME_SHARE;
+    give("petit", needed - 1);
+    give("juste", needed);
+    assert.strictEqual(eco.monument.bonusFor("juste", T0).lifetime, 0); // pas encore terminé
+    assert.deepStrictEqual(eco.monument.lifetimeProgress("petit"), { given: needed - 1, needed });
+    give("gros", goal);
+    const later = T0 + 30 * DAY; // le bonus de 7 jours est passé
+    assert.strictEqual(eco.monument.bonusFor("petit", later).total, 0);
+    assert.strictEqual(eco.monument.bonusFor("juste", later).total, MONUMENT.LIFETIME_STEP);
+    assert.strictEqual(eco.monument.bonusFor("juste", T0).total, MONUMENTS[0].bonus + MONUMENT.LIFETIME_STEP);
+    const all = Array.from({ length: 30 }, (_, index) => ({ index, amount: Number.MAX_SAFE_INTEGER }));
+    assert.strictEqual(lifetimeBonus(all), MONUMENT.LIFETIME_MAX);
+    eco.close();
 });
 
 test("monument : titres des donateurs", () => {
