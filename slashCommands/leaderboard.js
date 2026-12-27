@@ -11,6 +11,13 @@ const TYPES = {
     voiceTime: {
         title: "🎙️ Vocal",
         format: (u) => `${Math.floor(u.voiceTime / 3600)} h ${Math.floor((u.voiceTime % 3600) / 60)} min`
+    },
+    pay: {
+        title: "💸 Générosité (/pay)",
+        format: (u) => `**${money(u.given)}** (donné ${money(u.paySent)}, reçu ${money(u.payReceived)})`,
+        rows: (economy) => economy.topPayers(10),
+        empty: "Personne n'a encore donné d'argent avec `/pay`. Sois le premier !",
+        note: "Ce que chacun a donné avec /pay, moins ce qu'il a reçu."
     }
 };
 
@@ -29,23 +36,25 @@ module.exports = {
 
     async execute(interaction) {
         const type = interaction.options.getString("type") || "money";
-        const rows = interaction.client.economy.top(type, 10);
+        const { title, format, rows: load, empty = "❌ Aucun joueur.", note } = TYPES[type];
+        const { economy } = interaction.client;
+        const rows = load ? load(economy) : economy.top(type, 10);
 
         if (rows.length === 0) {
-            return interaction.reply({ content: "❌ Aucun joueur." });
+            return interaction.reply({ content: empty });
         }
 
         const description = rows
-            .map((u, i) => `${MEDALS[i] || `**${i + 1}.**`} <@${u.userId}> — ${TYPES[type].format(u)}`)
+            .map((u, i) => `${MEDALS[i] || `**${i + 1}.**`} <@${u.userId}> — ${format(u)}`)
             .join("\n");
 
+        const embed = new EmbedBuilder()
+            .setTitle(`🏆 Classement ${title}`)
+            .setColor("Gold")
+            .setDescription(description);
+        if (note) embed.setFooter({ text: note });
         return interaction.reply({
-            embeds: [
-                new EmbedBuilder()
-                    .setTitle(`🏆 Classement ${TYPES[type].title}`)
-                    .setColor("Gold")
-                    .setDescription(description)
-            ],
+            embeds: [embed],
             allowedMentions: { parse: [] }
         });
     }

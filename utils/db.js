@@ -65,7 +65,9 @@ const USER_COLUMNS = {
     bossDamage: "INTEGER NOT NULL DEFAULT 0",
     bossKills: "INTEGER NOT NULL DEFAULT 0",
     auctionsWon: "INTEGER NOT NULL DEFAULT 0",
-    donated: "INTEGER NOT NULL DEFAULT 0"
+    donated: "INTEGER NOT NULL DEFAULT 0",
+    paySent: "INTEGER NOT NULL DEFAULT 0", // total envoyé avec /pay
+    payReceived: "INTEGER NOT NULL DEFAULT 0"
 };
 
 const COOLDOWN_COLUMNS = new Set(["lastDaily", "lastRob", "lastWork", "lastDrawReward"]);
@@ -256,10 +258,13 @@ class Economy {
         })();
     }
 
+    // Paiement entre joueurs (/pay), compté pour le classement des plus généreux
     transfer(fromId, toId, amount) {
         return this.db.transaction(() => {
             if (!this.takeMoney(fromId, amount)) return false;
             this.addMoney(toId, amount);
+            this.db.prepare("UPDATE users SET paySent = paySent + ? WHERE userId = ?").run(amount, fromId);
+            this.db.prepare("UPDATE users SET payReceived = payReceived + ? WHERE userId = ?").run(amount, toId);
             return true;
         })();
     }
@@ -430,6 +435,17 @@ class Economy {
         if (!LEADERBOARD_COLUMNS.has(column)) throw new Error(`Colonne invalide : ${column}`);
         const order = column === "level" ? "level DESC, xp DESC" : `${column} DESC`;
         return this.db.prepare(`SELECT * FROM users ORDER BY ${order} LIMIT ?`).all(limit);
+    }
+
+    // Les plus généreux avec /pay. On retire ce qu'ils ont reçu : se renvoyer
+    // la même somme entre amis ne fait donc pas monter.
+    topPayers(limit = 10) {
+        return this.db
+            .prepare(
+                `SELECT userId, paySent, payReceived, paySent - payReceived AS given FROM users
+                 WHERE paySent > payReceived ORDER BY given DESC, userId LIMIT ?`
+            )
+            .all(limit);
     }
 
     levelRank(userId) {

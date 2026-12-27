@@ -5,6 +5,7 @@ const os = require("os");
 const path = require("path");
 
 const { Economy } = require("../utils/db");
+const leaderboard = require("../slashCommands/leaderboard");
 
 function fresh() {
     return new Economy(":memory:");
@@ -28,6 +29,36 @@ test("transfer est atomique et ne crée pas d'argent", () => {
     assert.strictEqual(eco.getUser("b").money, 50);
     // Deux envois successifs du même argent : le second échoue
     assert.strictEqual(eco.transfer("a", "b", 50), false);
+});
+
+test("classement /pay : donné moins reçu, sans compter les allers-retours", async () => {
+    const eco = fresh();
+    const show = async () => {
+        let sent = null;
+        await leaderboard.execute({
+            client: { economy: eco },
+            options: { getString: () => "pay" },
+            reply: async (m) => (sent = m)
+        });
+        return sent;
+    };
+    assert.match((await show()).content, /encore donné/);
+    eco.addMoney("a", 1000);
+    eco.addMoney("c", 1000);
+    eco.transfer("a", "b", 1000);
+    eco.transfer("b", "a", 900); // presque tout revient
+    eco.transfer("c", "d", 300);
+    eco.transfer("d", "c", 5000); // refusé : ne compte pas
+    assert.deepStrictEqual(
+        eco.topPayers().map((u) => [u.userId, u.given]),
+        [
+            ["c", 300],
+            ["a", 100]
+        ]
+    );
+    const [embed] = (await show()).embeds;
+    assert.match(embed.toJSON().description, /🥇 <@c>/);
+    leaderboard.data.toJSON();
 });
 
 test("deposit / withdraw", () => {
