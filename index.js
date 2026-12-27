@@ -30,6 +30,7 @@ const { mountFactoryRoutes } = require("./web/factoryRoutes");
 const { mountBossRoutes } = require("./web/bossRoutes");
 const { mountCityRoutes } = require("./web/cityRoutes");
 const { syncCommandsOnStartup } = require("./utils/deployCommands");
+const { connect } = require("./utils/connect");
 
 const ECO = config.ECONOMY;
 
@@ -433,7 +434,6 @@ if (!process.env.TOKEN) {
     process.exit(1);
 }
 
-client.login(process.env.TOKEN).catch((err) => {
-    console.error("❌ Connexion à Discord impossible :", err.message);
-    process.exit(1);
+connect(client, process.env.TOKEN).then((connected) => {
+    if (!connected) process.exit(1);
 });

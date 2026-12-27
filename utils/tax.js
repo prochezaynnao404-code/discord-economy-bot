@@ -175,7 +175,7 @@ function startWealthTax(client, economy) {
 
     // Rattrapage au démarrage puis vérification chaque minute
     client.once(Events.ClientReady, check);
-    setInterval(check, 60 * 1000).unref();
+    setInterval(() => client.isReady() && check(), 60 * 1000).unref();
 }
 
 module.exports = {

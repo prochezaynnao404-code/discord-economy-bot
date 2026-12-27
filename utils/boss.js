@@ -467,7 +467,7 @@ function startBoss(client, economy) {
         }
     };
     client.once(Events.ClientReady, tick);
-    setInterval(tick, 60 * 1000).unref();
+    setInterval(() => client.isReady() && tick(), 60 * 1000).unref();
 }
 
 module.exports = {

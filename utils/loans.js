@@ -58,7 +58,7 @@ function startLoanCollector(client, economy) {
         }
     };
     client.once(Events.ClientReady, check);
-    setInterval(check, 60 * 1000).unref();
+    setInterval(() => client.isReady() && check(), 60 * 1000).unref();
 }
 
 module.exports = { LOAN, maxLoan, loanDebt, runLoanCollection, startLoanCollector };
