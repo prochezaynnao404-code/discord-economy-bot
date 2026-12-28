@@ -269,6 +269,64 @@
                 box-shadow: var(--shadow);
             }
 
+            /* ---------- Promenade ---------- */
+            #walkers {
+                position: absolute;
+                inset: 0;
+                overflow: hidden;
+                pointer-events: none;
+            }
+            .walker {
+                position: absolute;
+                left: 0;
+                top: 0;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 2px;
+            }
+            .walker[hidden] {
+                display: none;
+            }
+            .walker span {
+                max-width: 150px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                padding: 2px 9px;
+                border-radius: 10px;
+                font-size: 13px;
+                background: var(--bg);
+                box-shadow: var(--shadow);
+            }
+            .walker.me span {
+                font-weight: 700;
+            }
+            .walker b {
+                font-size: 30px;
+                line-height: 1;
+            }
+            .emotes {
+                position: absolute;
+                left: 14px;
+                bottom: 14px;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+                max-width: 45%;
+            }
+            .emotes[hidden] {
+                display: none;
+            }
+            .emotes button {
+                min-width: 44px;
+                min-height: 44px;
+                border-radius: 22px;
+                font-size: 20px;
+                background: var(--bg);
+                box-shadow: var(--shadow);
+            }
+
             /* ---------- Panneau ---------- */
             aside {
                 overflow-y: auto;
@@ -577,6 +635,13 @@
                 z-index: 20;
             }
             @media (max-width: 860px) {
+                .emotes {
+                    bottom: 66px;
+                    max-width: none;
+                }
+                .emotes button {
+                    padding: 6px;
+                }
                 .layout {
                     display: block;
                     height: auto;
@@ -619,13 +684,17 @@
                     hidden
                 ></canvas>
                 <svg id="city" role="group" aria-label="Plan de la ville"></svg>
+                <div id="walkers"></div>
                 <div class="tip" id="tip" hidden></div>
                 <div class="title">
                     <h1>La ville des monuments</h1>
                     <p class="sub" id="summary">Chargement…</p>
                     <p id="party" hidden></p>
+                    <p class="sub" id="stroll-help" role="status" hidden></p>
                 </div>
+                <div class="emotes" id="emotes" hidden></div>
                 <div class="tools">
+                    <button type="button" id="stroll" hidden>Se promener</button>
                     <button type="button" id="light" aria-label="Passer du jour à la nuit">Nuit</button>
                     <button type="button" id="zoom-out" aria-label="Dézoomer">−</button>
                     <button type="button" id="zoom-in" aria-label="Zoomer">+</button>
@@ -644,6 +713,7 @@
                 </section>
 
                 <section class="detail" id="detail" aria-live="polite" hidden>
+                    <img id="detail-logo" alt="" width="56" height="56" hidden />
                     <h2 id="detail-name"></h2>
                     <p class="sub" id="detail-text"></p>
                     <p class="word" id="detail-word" hidden></p>
@@ -716,6 +786,16 @@
                         <summary>Décorer ma maison</summary>
                         <p class="sub">Choisis ce qui te ressemble. Ce que tu achètes reste à toi pour toujours.</p>
                         <div id="house-parts"></div>
+                    </details>
+                </section>
+
+                <section>
+                    <details>
+                        <summary>Habiller mon personnage</summary>
+                        <p class="sub">
+                            C'est lui qui se promène en ville. Ce que tu achètes reste à toi pour toujours.
+                        </p>
+                        <div id="avatar-parts"></div>
                     </details>
                 </section>
 
@@ -1574,7 +1654,26 @@
                             slab(0.25, Z + 150) +
                             tube(x + 0.62, y + 0.62, 0.05, 0.01, 26, Z + 154, "#e6ecef")
                     ][f.tier]();
-                    return art + (f.you ? flagArt(x, y, FIRM_HEIGHT[f.tier] + 8 + Z) : "");
+                    return (
+                        art +
+                        (f.pixels ? signArt(f, x, y, FIRM_HEIGHT[f.tier] + Z) : "") +
+                        (f.you ? flagArt(x, y, FIRM_HEIGHT[f.tier] + 8 + Z) : "")
+                    );
+                }
+
+                // Logo devant l'entreprise, à mi-hauteur ; une coupe pour celle de la semaine
+                function signArt(f, x, y, h) {
+                    const [px, py] = P(x + 1.15, y + 1.15, Z + (h - Z) * 0.35);
+                    const image =
+                        '<image href="' +
+                        logoUrl(f) +
+                        '" x="' +
+                        (px - 13) +
+                        '" y="' +
+                        (py - 26) +
+                        '" width="26" height="26"/>';
+                    const [cx, cy] = P(x + 0.3, y + 0.9, h);
+                    return image + (f.champion ? '<text x="' + cx + '" y="' + cy + '" font-size="20">🏆</text>' : "");
                 }
 
                 // Drapeau doré au sommet de ce qui appartient au joueur
@@ -2183,7 +2282,10 @@
                 });
                 $("zoom-in").onclick = () => state && zoomAt(1.3);
                 $("zoom-out").onclick = () => state && zoomAt(1 / 1.3);
-                $("recenter").onclick = () => state && fitAll();
+                $("recenter").onclick = () => {
+                    if (stroll?.walking) stroll.toggle();
+                    if (state) fitAll();
+                };
                 new ResizeObserver(() => state && !view3d && (touched ? applyCam() : fitAll())).observe(svg);
                 new ResizeObserver(() => state && view3d && !view3d.touched && fitAll()).observe($("city3d"));
 
@@ -2463,7 +2565,16 @@
                                 (f.you ? "C'est ton entreprise" : "C'est l'entreprise " + by(f.owner)) +
                                 ", installée dans " +
                                 FIRMS[f.tier] +
-                                ". Le bâtiment grandit quand elle s'améliore."
+                                ". " +
+                                (f.sector ? "Secteur : " + f.sector.toLowerCase() + ". " : "") +
+                                (f.employees
+                                    ? f.employees + (f.employees > 1 ? " employés. " : " employé. ")
+                                    : "Personne n'y travaille encore. ") +
+                                (f.champion
+                                    ? "🏆 C'est l'entreprise de la semaine !"
+                                    : "Le bâtiment grandit quand elle s'améliore."),
+                            word: f.slogan,
+                            logo: logoUrl(f)
                         };
                     }
                     const m = state.monuments[n];
@@ -2578,7 +2689,7 @@
                                 " à ce chantier et tu gagneras " +
                                 step +
                                 " à vie quand il sera fini.";
-                    renderHouse();
+                    renderShops();
                     renderVote();
                     renderNews();
                     renderVisits();
@@ -2588,6 +2699,9 @@
                     if (info) {
                         $("detail-name").textContent = info.name;
                         $("detail-text").textContent = info.text;
+                        $("detail-logo").hidden = !info.logo;
+                        if (info.logo && $("detail-logo").getAttribute("src") !== info.logo)
+                            $("detail-logo").src = info.logo;
                         $("detail-word").hidden = !info.word;
                         $("detail-word").textContent = info.word ? "« " + info.word + " »" : "";
                         $("detail-remove").hidden = !info.removable;
@@ -2628,33 +2742,37 @@
                     );
                 }
 
-                // Boutique de la maison. Un style payant demande un deuxième clic.
+                // Boutiques : la maison et le personnage. Un article payant demande un deuxième clic.
                 let buying = null;
                 let buyTimer = 0;
-                let shopSign = "";
-                function renderHouse() {
+                const shopSigns = new Map();
+                function renderShops() {
                     $("house").hidden = !state.house;
-                    const sign = JSON.stringify([state.house, buying]);
-                    if (!state.house || sign === shopSign) return;
-                    shopSign = sign;
+                    renderShop("house-parts", "/maison", state.house ?? []);
+                    renderShop("avatar-parts", "/tenue", state.avatar.shop);
+                }
+                function renderShop(box, path, shop) {
+                    const sign = JSON.stringify([shop, buying]);
+                    if (sign === shopSigns.get(box)) return;
+                    shopSigns.set(box, sign);
                     const focused = document.activeElement?.dataset?.style;
-                    $("house-parts").replaceChildren(
-                        ...state.house.flatMap(({ part, name, items }) => {
+                    $(box).replaceChildren(
+                        ...shop.flatMap(({ part, name, items }) => {
                             const title = document.createElement("p");
                             title.textContent = name;
                             const list = document.createElement("div");
                             list.className = "styles";
-                            list.append(...items.map((item) => styleButton(part, item)));
+                            list.append(...items.map((item) => styleButton(path, part, item)));
                             return [title, list];
                         })
                     );
                     if (focused)
-                        $("house-parts")
+                        $(box)
                             .querySelector('[data-style="' + focused + '"]')
                             ?.focus();
                 }
-                function styleButton(part, item) {
-                    const key = part + ":" + item.id;
+                function styleButton(path, part, item) {
+                    const key = path + ":" + part + ":" + item.id;
                     const b = document.createElement("button");
                     b.type = "button";
                     b.dataset.style = key;
@@ -2668,16 +2786,16 @@
                     const price = item.owned ? "" : ", " + short(item.price);
                     b.append(buying === key ? "L'acheter " + cash(item.price) + " ?" : item.name + price);
                     b.classList.toggle("confirm", buying === key);
-                    b.onclick = () => chooseStyle(part, item, key);
+                    b.onclick = () => chooseStyle(path, part, item, key);
                     return b;
                 }
                 function setBuying(key) {
                     clearTimeout(buyTimer);
                     buying = key;
                     if (key) buyTimer = setTimeout(() => setBuying(null), 10_000);
-                    renderHouse();
+                    renderShops();
                 }
-                async function chooseStyle(part, item, key) {
+                async function chooseStyle(path, part, item, key) {
                     if (sending || expired || item.active) return;
                     if (!item.owned && item.price > state.money)
                         return toast("Il te manque " + short(item.price - state.money, Math.ceil) + " pour l'acheter.");
@@ -2685,15 +2803,105 @@
                     setBuying(null);
                     sending = true;
                     try {
-                        const data = await request("POST", { part, item: item.id }, "/maison");
+                        const data = await request("POST", { part, item: item.id }, path);
                         if (!data) return;
                         receive(data.state);
+                        stroll?.dress();
                         toast(data.error || data.message);
                     } catch {
-                        toast("Le bot n'a pas répondu. Regarde si ta maison a changé avant de recommencer.");
+                        toast("Le bot n'a pas répondu. Regarde si ton achat est passé avant de recommencer.");
                     } finally {
                         sending = false;
                     }
+                }
+
+                // ---------- Promenade (voir web/city3d/stroll.js) ----------
+                let stroll = null;
+                function startStroll() {
+                    if (!view3d || stroll || !state) return;
+                    stroll = window.createStroll({
+                        view: view3d,
+                        labels: $("walkers"),
+                        send: (body) => (expired ? null : request("POST", body, "/promenade")),
+                        style: () => state.avatar.style,
+                        start: () => "h" + state.residents.findIndex((r) => r.you),
+                        onChange: showStroll
+                    });
+                    $("emotes").append(
+                        ...state.avatar.emotes.map((symbol) => {
+                            const b = document.createElement("button");
+                            b.type = "button";
+                            b.textContent = symbol;
+                            b.setAttribute("aria-label", "Faire le geste " + symbol);
+                            b.onclick = () => stroll?.emote(symbol);
+                            return b;
+                        })
+                    );
+                    showStroll(false, 0);
+                }
+                function showStroll(walking, others) {
+                    $("stroll").hidden = false;
+                    $("stroll").textContent = walking ? "Arrêter" : "Se promener";
+                    $("emotes").hidden = !walking;
+                    $("stroll-help").hidden = !walking && !others;
+                    const crowd = others
+                        ? others + (others > 1 ? " personnes se promènent" : " personne se promène") + " en ce moment. "
+                        : "";
+                    $("stroll-help").textContent = walking
+                        ? crowd + "Clique où tu veux aller, ou utilise les flèches (ZQSD marche aussi)."
+                        : crowd;
+                }
+                function stopStroll() {
+                    stroll?.close();
+                    stroll = null;
+                    $("stroll").hidden = $("emotes").hidden = $("stroll-help").hidden = true;
+                }
+                $("stroll").onclick = () => stroll?.toggle();
+
+                /*
+                Logos des entreprises : lus une fois, réduits à une grille de couleurs, puis
+                affichés comme des écrans sur les façades
+                */
+                const LOGO_GRID = 24;
+                const logos = new Map(); // version -> grille de couleurs, null pendant la lecture ou en cas d'échec
+                const logoUrl = (f) => api + "/logo/" + f.id + "?v=" + f.logo;
+
+                async function readLogo(f) {
+                    const image = new Image();
+                    image.src = logoUrl(f);
+                    await image.decode();
+                    const canvas = document.createElement("canvas");
+                    canvas.width = canvas.height = LOGO_GRID;
+                    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+                    ctx.imageSmoothingQuality = "high";
+                    ctx.fillStyle = "#ffffff";
+                    ctx.fillRect(0, 0, LOGO_GRID, LOGO_GRID);
+                    ctx.drawImage(image, 0, 0, LOGO_GRID, LOGO_GRID);
+                    const { data } = ctx.getImageData(0, 0, LOGO_GRID, LOGO_GRID);
+                    // Teintes arrondies : les aplats se réunissent en grands rectangles, plus légers à dessiner
+                    const tint = (v) =>
+                        Math.min(255, Math.round(v / 12) * 12)
+                            .toString(16)
+                            .padStart(2, "0");
+                    return Array.from({ length: LOGO_GRID }, (_, r) =>
+                        Array.from({ length: LOGO_GRID }, (_, c) => {
+                            const i = (r * LOGO_GRID + c) * 4;
+                            return "#" + tint(data[i]) + tint(data[i + 1]) + tint(data[i + 2]);
+                        })
+                    );
+                }
+
+                // Pose les logos déjà lus ; les autres arrivent tous ensemble, avec un seul nouveau dessin
+                function dressFirms() {
+                    for (const f of state.firms) f.pixels = logos.get(f.logo) ?? null;
+                    const missing = state.firms.filter((f) => !logos.has(f.logo));
+                    if (!missing.length) return;
+                    missing.forEach((f) => logos.set(f.logo, null));
+                    const reading = missing.map((f) => readLogo(f).then((grid) => logos.set(f.logo, grid)));
+                    Promise.allSettled(reading).then(() => {
+                        dressFirms();
+                        drawCity();
+                    });
                 }
 
                 function receive(next, fresh = []) {
@@ -2709,12 +2917,14 @@
                         next.firms,
                         next.party
                     ]);
+                    dressFirms();
                     if (sign !== signature) {
                         signature = sign;
                         drawCity(fresh);
                     }
                     if (first || (!(view3d ? view3d.touched : touched) && count !== layout().rows)) fitAll();
                     renderPanel();
+                    startStroll();
                 }
 
                 // ---------- Dons ----------
@@ -2851,7 +3061,9 @@
                                 $("tip").style.left = x - r.left + "px";
                                 $("tip").style.top = y - r.top + "px";
                             },
+                            onPeople: (heads) => stroll?.follow(heads),
                             onLost() {
+                                stopStroll();
                                 view3d = null;
                                 show3d(false);
                                 if (state) drawCity();

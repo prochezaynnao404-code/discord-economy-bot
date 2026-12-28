@@ -5,6 +5,8 @@ const { xpForLevel, levelColor } = require("../utils/levels");
 const { monthKey } = require("../utils/business");
 const { ivresseState } = require("../utils/bar");
 const { renderProfile } = require("../utils/profileRender");
+const { withShowcase } = require("../utils/cardRender");
+const { showcaseViews } = require("../utils/cardRankPanel");
 const { plainText } = require("../utils/fonts");
 const { RARITIES, syncTitles, equippedTitle, newTitlesText } = require("../utils/titles");
 
@@ -69,6 +71,16 @@ function badgesFor(economy, data, rank, business, partnerName = null) {
     return badges;
 }
 
+// Le profil, avec dessous les cartes choisies par /cartes vitrine
+async function addShowcase(client, userId, png) {
+    const cards = await showcaseViews(client, userId);
+    if (!cards.length) return png;
+    return withShowcase(png, cards).catch((err) => {
+        console.error("❌ Vitrine du profil :", err.message);
+        return png;
+    });
+}
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("profil")
@@ -123,7 +135,7 @@ module.exports = {
         const notice = user.id === interaction.user.id ? newTitlesText(fresh) : "";
         await interaction.editReply({
             content: notice || undefined,
-            files: [new AttachmentBuilder(png, { name: "profil.png" })]
+            files: [new AttachmentBuilder(await addShowcase(interaction.client, user.id, png), { name: "profil.png" })]
         });
     }
 };

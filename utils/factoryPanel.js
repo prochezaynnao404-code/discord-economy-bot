@@ -135,6 +135,7 @@ function panelEmbed(economy, biz) {
 function fallbackRows(economy, biz, userId) {
     const f = economy.factory.getFactory(biz.id);
     const owner = biz.ownerId === userId;
+    const manager = economy.business.canManage(biz.id, userId);
     const buttons = [
         new ButtonBuilder()
             .setCustomId("factory:produce")
@@ -142,7 +143,7 @@ function fallbackRows(economy, biz, userId) {
             .setEmoji("📦")
             .setStyle(ButtonStyle.Primary)
     ];
-    if (owner) {
+    if (manager) {
         buttons.push(
             new ButtonBuilder()
                 .setCustomId("factory:sell")
@@ -151,7 +152,7 @@ function fallbackRows(economy, biz, userId) {
                 .setStyle(ButtonStyle.Success)
                 .setDisabled(f.sale.value <= 0)
         );
-        if (f.canDelocalize) {
+        if (owner && f.canDelocalize) {
             buttons.push(
                 new ButtonBuilder()
                     .setCustomId("factory:delocalize")
@@ -160,7 +161,7 @@ function fallbackRows(economy, biz, userId) {
                     .setStyle(ButtonStyle.Danger)
             );
         }
-        if (f.canExpand) {
+        if (owner && f.canExpand) {
             buttons.push(
                 new ButtonBuilder()
                     .setCustomId("factory:expand")
@@ -202,7 +203,7 @@ function fallbackRows(economy, biz, userId) {
                 )
         )
     );
-    const open = owner ? economy.factory.getContracts(biz.id).filter((c) => !c.done) : [];
+    const open = manager ? economy.factory.getContracts(biz.id).filter((c) => !c.done) : [];
     if (open.length) {
         rows.push(
             new ActionRowBuilder().addComponents(
@@ -220,7 +221,7 @@ function fallbackRows(economy, biz, userId) {
             )
         );
     }
-    const complex = owner ? economy.complex.getComplex(biz.id) : null;
+    const complex = manager ? economy.complex.getComplex(biz.id) : null;
     if (complex) {
         const options = Object.entries(BUILDINGS)
             .filter(([, b]) => b.level <= complex.level)
@@ -239,13 +240,17 @@ function fallbackRows(economy, biz, userId) {
                     value: type
                 };
             });
+        if (owner) {
+            rows.push(
+                new ActionRowBuilder().addComponents(
+                    new StringSelectMenuBuilder()
+                        .setCustomId("factory:complex-build")
+                        .setPlaceholder("🏗️ Construire un atelier du complexe…")
+                        .addOptions(options)
+                )
+            );
+        }
         rows.push(
-            new ActionRowBuilder().addComponents(
-                new StringSelectMenuBuilder()
-                    .setCustomId("factory:complex-build")
-                    .setPlaceholder("🏗️ Construire un atelier du complexe…")
-                    .addOptions(options)
-            ),
             new ActionRowBuilder().addComponents(
                 new ButtonBuilder()
                     .setCustomId("factory:complex-ship")

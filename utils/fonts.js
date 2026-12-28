@@ -18,6 +18,16 @@ if (!GlobalFonts.has("DejaVuBold")) {
     GlobalFonts.registerFromPath(require.resolve("dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf"), "DejaVuBold");
 }
 
+for (const [name, file] of [
+    ["CarteTitre", "DejaVuSerifCondensed-Bold.ttf"],
+    ["CarteTexte", "DejaVuSerifCondensed-Italic.ttf"]
+]) {
+    if (!GlobalFonts.has(name)) GlobalFonts.registerFromPath(require.resolve(`dejavu-fonts-ttf/ttf/${file}`), name);
+}
+// Cartes à collectionner : titres et phrases
+const TITLE_FONT = (size) => `${size}px CarteTitre, DejaVuBold`;
+const TEXT_FONT = (size) => `${size}px CarteTexte, DejaVuBold`;
+
 // Police d'une taille donnée, avec secours pour les caractères absents de Poppins
 const FONT = (size) => `${size}px Poppins, DejaVuBold`;
 
@@ -76,4 +86,4 @@ function plainText(text) {
     );
 }
 
-module.exports = { FONT, plainText };
+module.exports = { FONT, TITLE_FONT, TEXT_FONT, plainText };

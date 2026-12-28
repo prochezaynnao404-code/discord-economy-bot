@@ -1,5 +1,6 @@
 const {
     ActionRowBuilder,
+    AttachmentBuilder,
     ButtonBuilder,
     ButtonStyle,
     ComponentType,
@@ -13,6 +14,9 @@ const { syncTitles, newTitlesText } = require("./titles");
 const { normalize, scramble } = require("./work"); // mêmes règles que les mini-jeux de /work
 const mentions = require("./mentions");
 const { luckyFor } = require("./luck");
+const { cardSheet } = require("./cardRender");
+const { drawWild } = require("./collection");
+const { cardText, cardView, familiesText } = require("./cardViews");
 const { CONFETTI, isNewYear, newYearState } = require("./newYear");
 
 /*
@@ -27,6 +31,7 @@ const { CONFETTI, isNewYear, newYearState } = require("./newYear");
   🔤 Anagramme : le premier qui retrouve le mot
   🧮 Calcul mental : le premier qui donne le résultat
   🗝️ Coffre mystère : le premier qui l'ouvre (gros lot… ou piège)
+  🃏 Carte sauvage : le premier qui l'attrape la garde
   🎆 Feu d'artifice : comme la pluie, en plus généreux ; au hasard
      seulement pendant le Nouvel An (31 décembre au 6 janvier)
 ==================================================
@@ -59,7 +64,8 @@ const TYPES = {
     anagramme: "🔤 Anagramme",
     calcul: "🧮 Calcul mental",
     coffre: "🗝️ Coffre mystère",
-    artifice: "🎆 Feu d'artifice"
+    artifice: "🎆 Feu d'artifice",
+    carte: "🃏 Carte sauvage"
 };
 
 const WORDS = [
@@ -185,22 +191,27 @@ function reward(economy, userId, amount) {
 }
 
 // Le premier qui clique gagne
-async function firstClick(channel, { title, text, label, emoji, onWin }) {
+async function firstClick(channel, { title, text, label, emoji, image, onWin }) {
+    const card = (...args) => embed(title, ...args).setImage(image ? "attachment://carte.png" : null);
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId("event_claim").setLabel(label).setEmoji(emoji).setStyle(ButtonStyle.Success)
     );
-    const message = await announce(channel, { embeds: [embed(title, text)], components: [row] });
+    const message = await announce(channel, {
+        embeds: [card(text)],
+        components: [row],
+        files: image ? [new AttachmentBuilder(image, { name: "carte.png" })] : []
+    });
     const click = await message
         .awaitMessageComponent({ componentType: ComponentType.Button, time: CONFIG.DURATION })
         .catch(() => null);
     if (!click) {
         await message
-            .edit({ embeds: [embed(title, `${text}\n\n⌛ Personne n'a été assez rapide…`, "Grey")], components: [] })
+            .edit({ embeds: [card(`${text}\n\n⌛ Personne n'a été assez rapide…`, "Grey")], components: [] })
             .catch(() => {});
         return;
     }
     const result = onWin(click.user);
-    await click.update({ embeds: [embed(title, `${text}\n\n${result}`, "Green")], components: [] }).catch(() => {});
+    await click.update({ embeds: [card(`${text}\n\n${result}`, "Green")], components: [] }).catch(() => {});
 }
 
 // Le premier qui écrit la bonne réponse gagne
@@ -276,6 +287,26 @@ async function runCoffre(economy, channel) {
             if (outcome === "piege") return `💥 C'était un piège ! ${user} perd **${money(-applied)}**.${suffix}`;
             if (outcome === "jackpot") return `💎 **JACKPOT !** ${user} trouve **${money(applied)}** !${suffix}`;
             return `🏆 ${user} trouve **${money(applied)}** dans le coffre !${suffix}`;
+        }
+    });
+}
+
+async function runCarte(economy, channel) {
+    const { client } = channel;
+    const id = drawWild();
+    const [name, view] = await Promise.all([cardText(client, id), cardView(client, id)]);
+    const canAttach = channel.permissionsFor?.(channel.guild.members.me)?.has(PermissionFlagsBits.AttachFiles) ?? true;
+    await firstClick(channel, {
+        title: TYPES.carte,
+        text: `${name} s'est échappée d'un paquet !\nLe premier qui l'attrape la garde.`,
+        label: "Attraper",
+        emoji: "🃏",
+        image: canAttach ? await cardSheet([view]) : null,
+        onWin(user) {
+            const { fresh, families } = economy.collection.grant(user.id, id);
+            const titles = newTitlesText(syncTitles(economy, user.id));
+            const news = fresh ? " C'est une nouvelle carte pour son album !" : "";
+            return `🏆 ${user} attrape ${name} !${news}${familiesText(families)}${titles ? `\n${titles}` : ""}`;
         }
     });
 }
@@ -383,7 +414,8 @@ const RUNNERS = {
     anagramme: runAnagramme,
     calcul: runCalcul,
     coffre: runCoffre,
-    artifice: runArtifice
+    artifice: runArtifice,
+    carte: runCarte
 };
 
 // Types tirés au hasard : le feu d'artifice est réservé au Nouvel An (toujours possible avec /evenements lancer)

@@ -5,6 +5,7 @@ const { ECONOMY } = require("../config");
 const { EPHEMERAL, money, duration, randInt, lockUser, unlockUser } = require("../utils/helpers");
 const { applyBonus, levelBonus, formatBonus } = require("../utils/levels");
 const { BUSINESS, workBonus } = require("../utils/business");
+const { seniorityOf } = require("../utils/posts");
 const { ivresseState } = require("../utils/bar");
 const { syncTitles, newTitlesText } = require("../utils/titles");
 const { jailNotice } = require("../utils/heist");
@@ -93,7 +94,8 @@ module.exports = {
             }
 
             const job = economy.business.getEmployment(userId);
-            // Bonus d'employé, plus l'avantage « Prime d'entreprise » s'il est débloqué
+            // Bonus d'employé, plus l'avantage « Prime d'entreprise » s'il est débloqué, plus l'ancienneté
+            const seniority = job ? seniorityOf(job.hiredAt).bonus : 0;
             const bonus = job ? workBonus(economy.business.perkRank(job.businessId)) : 0;
             const challenge = makeChallenge();
             const embed = new EmbedBuilder()
@@ -137,7 +139,7 @@ module.exports = {
             const grade = gradeFor(user.workShifts);
             const fast = isFast(challenge, elapsed);
             let gain = workPay(randInt(...ECONOMY.WORK_GAIN), {
-                businessBonus: bonus,
+                businessBonus: bonus + seniority,
                 gradeBonus: grade.bonus,
                 fast
             });
@@ -153,11 +155,15 @@ module.exports = {
             // Une part en plus (non retirée à l'employé) va au coffre de l'entreprise
             const share = job ? Math.floor(gain * BUSINESS.WORK_SHARE) : 0;
             if (share > 0) economy.business.recordEmployeeWork(userId, share);
+            // Le patron qui travaille marque aussi des points pour l'entreprise de la semaine
+            const owned = economy.business.getBusinessByOwner(userId);
+            if (owned) economy.league.add(owned.id, "travail");
 
             const bonuses = [
                 ...(grade.bonus > 0 ? [`${grade.name.toLowerCase()} ${pct(grade.bonus)}`] : []),
                 ...(fast ? [`rapidité ${pct(WORK.FAST_BONUS)}`] : []),
                 ...(job ? [`entreprise ${pct(bonus)}`] : []),
+                ...(seniority > 0 ? [`ancienneté ${pct(seniority)}`] : []),
                 ...(levelBonus(user.level) > 0 ? [`niveau ${formatBonus(user.level)}`] : []),
                 ...(monument > 0 ? [`monument ${pct(monument)}`] : []),
                 ...(gain > beforeDrink ? [`bar +${money(gain - beforeDrink)}`] : [])

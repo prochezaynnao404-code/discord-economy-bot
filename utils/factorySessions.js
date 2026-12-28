@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 
 const { publicUrl } = require("./drawSessions");
-const { businessIcon } = require("./businessRender");
+const { businessIcon, iconVersion } = require("./businessRender");
 const { businessColor } = require("./businessProfile");
 const { syncTitles } = require("./titles");
 const { PERKS, perksOf } = require("./business");
@@ -91,12 +91,9 @@ function factoryView({ economy, businessId, userId, userName }, now = Date.now()
         slogan: biz.slogan,
         color,
         // Change dès que le logo change : la page sait quand le recharger
-        iconVersion: crypto
-            .createHash("sha1")
-            .update(`${economy.business.getIconVersion(biz.id)}|${color}|${biz.name}`)
-            .digest("hex")
-            .slice(0, 10),
-        canManage: economy.factory.getRole(businessId, userId) === "owner",
+        iconVersion: iconVersion(economy, biz),
+        isOwner: biz.ownerId === userId, // construire, délocaliser
+        canManage: economy.business.canManage(businessId, userId), // livrer, expédier, honorer les commandes
         myPending: economy.factory.pendingCrates(businessId, userId), // caisses pas encore payées par une livraison
         crates: f.crates,
         produced: f.produced,
@@ -273,7 +270,7 @@ const DELOCALIZE_ERRORS = {
 };
 
 const CONTRACT_ERRORS = {
-    none: "Seul le fondateur peut honorer les commandes.",
+    none: "Seuls le fondateur et son bras droit peuvent honorer les commandes.",
     invalid: "Cette commande n'est plus disponible.",
     done: "Cette commande a déjà été honorée.",
     crates: "Pas assez de caisses en stock pour cette commande."
@@ -304,7 +301,7 @@ function submitAction(token, body, now = Date.now()) {
         if (status !== "ok") return { status: "refused", error: BUY_ERRORS[status] };
     } else if (type === "sell") {
         const sold = economy.factory.sellCrates(businessId, userId, now);
-        if (!sold) return { status: "refused", error: "Seul le fondateur peut livrer les caisses." };
+        if (!sold) return { status: "refused", error: "Seuls le fondateur et son bras droit peuvent livrer." };
         if (!sold.crates) return { status: "refused", error: "Aucune caisse à livrer pour l'instant." };
         result.sold = sold;
     } else if (type === "delocalize") {
@@ -328,7 +325,8 @@ function submitAction(token, body, now = Date.now()) {
             return { status: "invalid" };
         }
         const done = economy.complex.ship(businessId, userId, resource ?? null, now);
-        if (done.status === "none") return { status: "refused", error: "Seul le fondateur peut expédier." };
+        if (done.status === "none")
+            return { status: "refused", error: "Seuls le fondateur et son bras droit peuvent expédier." };
         if (done.status === "missing") return { status: "refused", error: BUILD_ERRORS.missing };
         if (!done.units)
             return { status: "refused", error: "Rien à expédier (stock vide ou limite du jour atteinte)." };

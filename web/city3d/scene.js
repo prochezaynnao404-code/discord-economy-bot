@@ -218,7 +218,8 @@ function buildCity(city) {
                 x: x + 0.12,
                 y: y + 0.12,
                 s: 2.76,
-                h: info.state === "planned" ? 0.6 : h
+                h: info.state === "planned" ? 0.6 : h,
+                open: info.state === "planned" // terrain vide : on peut y marcher
             });
             continue;
         }

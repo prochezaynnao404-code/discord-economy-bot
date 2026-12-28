@@ -12,6 +12,7 @@ const {
 } = require("../complex");
 const { dayKey } = require("../factory");
 const { researchBonus } = require("../research");
+const { POST_EFFECTS } = require("../posts");
 
 function migrateComplex(db) {
     db.exec(`
@@ -72,7 +73,8 @@ class ComplexRepo {
         const storage = storageOf(row.level);
         // Recherche : « Chaîne optimisée » (vitesse) et « Export » (expéditions)
         const research = this.users.research.levels(businessId, now);
-        const speed = speedOf(row.level, employees) * researchBonus(research, "chaine");
+        const engineers = 1 + this.users.business.countPost(businessId, "ingenieur") * POST_EFFECTS.machines;
+        const speed = speedOf(row.level, employees) * researchBonus(research, "chaine") * engineers;
         const elapsed = Math.min(COMPLEX.OFFLINE_MS, Math.max(0, now - row.lastTick)) / 1000;
         const { stock } = simulate({ stock: saved, buildings, storage, speed }, elapsed);
         const cap = Math.floor(shippingCap(row.level) * researchBonus(research, "export"));
@@ -102,6 +104,30 @@ class ComplexRepo {
         // MAX : une horloge qui recule ne fait jamais compter deux fois la même période
         this.db.prepare("UPDATE complexes SET lastTick = MAX(lastTick, ?) WHERE businessId = ?").run(now, businessId);
         return complex;
+    }
+
+    settle(businessId, now = Date.now()) {
+        return this.#settle(businessId, now);
+    }
+
+    // Faux s'il n'y a pas de complexe ou pas assez de stock
+    takeStock(businessId, resource, units, now = Date.now()) {
+        const complex = this.#settle(businessId, now);
+        if (!complex || complex.stock[resource] < units) return false;
+        this.db
+            .prepare("UPDATE complex_stock SET amount = MAX(0, amount - ?) WHERE businessId = ? AND resource = ?")
+            .run(units, businessId, resource);
+        return true;
+    }
+
+    // Ce qui dépasse l'entrepôt est perdu, comme pour la production
+    addStock(businessId, resource, units, now = Date.now()) {
+        const complex = this.#settle(businessId, now);
+        if (!complex) return;
+        const have = complex.stock[resource];
+        this.db
+            .prepare("UPDATE complex_stock SET amount = ? WHERE businessId = ? AND resource = ?")
+            .run(Math.max(have, Math.min(complex.storage, have + units)), businessId, resource);
     }
 
     // Construit le complexe (niveau 1) ou l'agrandit. Renvoie le nouveau niveau, ou null s'il est au maximum.
@@ -147,14 +173,13 @@ class ComplexRepo {
         })();
     }
 
-    // Le patron expédie une ressource (ou tout, des produits les plus chers aux moins chers),
+    // Le patron (ou son bras droit) expédie une ressource (ou tout, des produits les plus chers aux moins chers),
     // dans la limite d'unités du jour. L'argent va au coffre.
     // { status: "ok", units, value, lines: [{ resource, units, value }] } | { status: "none" | "missing" }
     ship(businessId, userId, resource = null, now = Date.now()) {
         if (resource !== null && !isResource(resource)) throw new Error(`Ressource invalide : ${resource}`);
         return this.db.transaction(() => {
-            const biz = this.db.prepare("SELECT ownerId FROM businesses WHERE id = ?").get(businessId);
-            if (!biz || biz.ownerId !== userId) return { status: "none" };
+            if (!this.users.business.canManage(businessId, userId)) return { status: "none" };
             const complex = this.#settle(businessId, now);
             if (!complex) return { status: "missing" };
             const order = resource
@@ -183,6 +208,7 @@ class ComplexRepo {
                     )
                     .run(dayKey(now), complex.shipping.shippedToday + units, value, cars, businessId);
                 this.db.prepare("UPDATE businesses SET vault = vault + ? WHERE id = ?").run(value, businessId);
+                this.users.league.add(businessId, "livraison", units / complex.shipping.cap, now);
             }
             return { status: "ok", units, value, lines };
         })();

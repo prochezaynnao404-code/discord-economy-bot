@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 
 const { FONT, plainText } = require("./fonts");
@@ -97,6 +98,14 @@ async function renderAutoIcon(biz) {
 async function businessIcon(economy, biz) {
     return economy.business.getIcon(biz.id)?.png ?? renderAutoIcon(biz);
 }
+
+// Change dès que le logo change : les pages web savent quand le recharger
+const iconVersion = (economy, biz) =>
+    crypto
+        .createHash("sha1")
+        .update(`${economy.business.getIconVersion(biz.id)}|${businessColor(biz)}|${biz.name}`)
+        .digest("hex")
+        .slice(0, 10);
 
 const W = 1200;
 const H = 548;
@@ -231,4 +240,4 @@ async function renderBusinessCard({ biz, icon, founder, rank, stats, employees, 
     return canvas.encode("png");
 }
 
-module.exports = { initials, renderAutoIcon, businessIcon, renderBusinessCard };
+module.exports = { initials, renderAutoIcon, businessIcon, iconVersion, renderBusinessCard };

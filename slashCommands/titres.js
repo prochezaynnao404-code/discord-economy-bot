@@ -3,7 +3,8 @@ const {
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
-    StringSelectMenuBuilder
+    StringSelectMenuBuilder,
+    embedLength
 } = require("discord.js");
 const { EmbedBuilder } = require("../utils/theme");
 
@@ -21,6 +22,7 @@ const {
     newTitlesText
 } = require("../utils/titles");
 
+const MAX_EMBED = 6000; // limite de Discord pour tout le message
 const NO_PINGS = { parse: [] };
 
 // 6 200 000 -> "6,2 M"
@@ -36,14 +38,20 @@ function miniBar(ratio, size = 8) {
     return "▰".repeat(filled) + "▱".repeat(size - filled);
 }
 
-function progressText(title, ctx) {
+function progressText(title, ctx, bars) {
     const p = progressOf(title, ctx);
     if (!p) return "";
     const fmt = (v) => (title.unit === "h" ? `${Math.floor(v / 3600)} h` : compact(v));
-    return `${miniBar(p.ratio)} ${fmt(Math.min(p.current, p.goal))} / ${fmt(p.goal)}`;
+    return `${bars ? `${miniBar(p.ratio)} ` : ""}${fmt(Math.min(p.current, p.goal))} / ${fmt(p.goal)}`;
 }
 
-function collectionEmbed(target, user, unlocked, ctx, ownView) {
+// Sans les barres de progression quand la liste devient trop longue pour Discord
+function collectionEmbed(...args) {
+    const full = buildCollection(true, ...args);
+    return embedLength(full.data) <= MAX_EMBED ? full : buildCollection(false, ...args);
+}
+
+function buildCollection(bars, target, user, unlocked, ctx, ownView) {
     const owned = new Set(unlocked.map((u) => u.titleId));
     // Un titre qui ne s'obtient plus n'apparaît que chez ceux qui l'ont
     const visible = TITLES.filter((t) => !t.retired || owned.has(t.id));
@@ -74,7 +82,7 @@ function collectionEmbed(target, user, unlocked, ctx, ownView) {
                 }
                 if (t.price) return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — ${money(t.price)}`;
                 if (t.auction) return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — lot unique des \`/encheres\``;
-                return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — ${t.hint}${ownView ? `\n└ ${progressText(t, ctx)}` : ""}`;
+                return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — ${t.hint}${ownView ? `\n└ ${progressText(t, ctx, bars)}` : ""}`;
             });
         if (lines.length) embed.addFields({ name: label, value: lines.join("\n"), inline: false });
     }
@@ -158,6 +166,7 @@ function shopPage(economy, userId, confirm) {
 }
 
 module.exports = {
+    collectionEmbed, // pour les tests
     data: new SlashCommandBuilder()
         .setName("titres")
         .setDescription("Ta collection de titres : débloque, achète et équipe")

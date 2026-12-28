@@ -4,6 +4,7 @@ const { ECONOMY } = require("../config");
 const { zonedToUtc } = require("./tax");
 const { dayKey } = require("./factory");
 const { researchBonus } = require("./research");
+const { POST_EFFECTS, SENIORITY } = require("./posts");
 
 /*
 ==================================================
@@ -30,8 +31,7 @@ const BUSINESS = {
     EMPLOYEE_BONUS: 0.05, // +5 % de revenu passif par employé humain
     WORK_SHARE: 0.35, // part du salaire /work reversée au coffre (créée, pas retirée à l'employé)
     WORK_BONUS: 0.2, // bonus de salaire pour un employé
-    EMPLOYEE_OF_MONTH: { BASE: 25_000, SHARE: 0.1 },
-    SALARY_MAX: 100_000 // salaire quotidien maximum par employé
+    EMPLOYEE_OF_MONTH: { BASE: 25_000, SHARE: 0.1 }
 };
 
 const UPGRADES = {
@@ -73,10 +73,15 @@ const UPGRADES = {
     }
 };
 
+// Plus un robot est puissant, plus il est long à rentabiliser : il fait surtout gagner de la place
 const BOTS = {
     basique: { emoji: "🤖", name: "Robot basique", cost: 500_000, income: 2_500 },
     avance: { emoji: "🦾", name: "Robot avancé", cost: 2_000_000, income: 9_000 },
-    ia: { emoji: "🧠", name: "IA quantique", cost: 8_000_000, income: 32_000 }
+    ia: { emoji: "🧠", name: "IA quantique", cost: 8_000_000, income: 32_000 },
+    drone: { emoji: "🛸", name: "Escadron de drones", cost: 25_000_000, income: 90_000 },
+    androide: { emoji: "🦿", name: "Androïde", cost: 75_000_000, income: 250_000 },
+    superordinateur: { emoji: "🖥️", name: "Superordinateur", cost: 250_000_000, income: 750_000 },
+    autonome: { emoji: "🌌", name: "Usine autonome", cost: 800_000_000, income: 2_200_000 }
 };
 
 /*
@@ -154,8 +159,8 @@ function upgradeCost(key, level) {
 }
 
 // Statistiques dérivées d'une entreprise (niveaux d'amélioration, robots, nb d'employés, rang des avantages)
-// research : niveaux de recherche ({ gestion, robots, … })
-function businessStats(biz, bots = {}, employeeCount = 0, rank = 0, research = {}) {
+// research : niveaux de recherche ({ gestion, robots, … }) ; sellers : employés au poste de vendeur
+function businessStats(biz, bots = {}, employeeCount = 0, rank = 0, research = {}, sellers = 0) {
     const botIncome = Math.floor(
         Object.entries(bots).reduce((sum, [type, n]) => sum + (BOTS[type]?.income || 0) * n, 0) *
             researchBonus(research, "robots")
@@ -165,7 +170,7 @@ function businessStats(biz, bots = {}, employeeCount = 0, rank = 0, research = {
         1 + (hasPerk(rank, "marque") ? PERK_EFFECTS.marque : 0) + (hasPerk(rank, "holding") ? PERK_EFFECTS.holding : 0);
     const multiplier =
         (1 + biz.marketing * 0.15) *
-        (1 + employeeCount * BUSINESS.EMPLOYEE_BONUS) *
+        (1 + employeeCount * BUSINESS.EMPLOYEE_BONUS + sellers * POST_EFFECTS.income) *
         brand *
         researchBonus(research, "gestion");
     const hourly = Math.floor((BUSINESS.BASE_INCOME + botIncome) * multiplier);
@@ -267,6 +272,7 @@ async function runPayroll(client, economy, now = Date.now()) {
     // Avantage « Encaissement automatique » : juste après les salaires
     const collected = economy.business.autoCollect(now);
     console.log(`⏰ Encaissement automatique : ${collected.length} entreprise(s)`);
+    const loyal = economy.business.payLoyalty(now);
     const unpaidCount = results.reduce((sum, r) => sum + r.unpaid.length, 0);
     console.log(`💵 Salaires : ${results.length} entreprise(s), ${unpaidCount} salaire(s) impayé(s)`);
     const dm = async (id, content) => {
@@ -285,6 +291,14 @@ async function runPayroll(client, economy, now = Date.now()) {
         for (const id of r.unpaid) {
             await dm(id, `⚠️ **${r.businessName}** n'a pas pu te verser ton salaire de ${salary} $ aujourd'hui.`);
         }
+    }
+    for (const { userId, businessName, level, prime } of loyal) {
+        const { days, bonus } = SENIORITY[level - 1];
+        await dm(
+            userId,
+            `🎂 Déjà ${days} jours chez **${businessName}** ! Tu reçois une prime de **${prime.toLocaleString("fr-FR")} $**, ` +
+                `et ton salaire \`/work\` gagne maintenant +${Math.round(bonus * 100)} %.`
+        );
     }
     return results;
 }

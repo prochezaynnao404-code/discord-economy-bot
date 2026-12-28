@@ -18,6 +18,7 @@ const {
 } = require("../factory");
 const { COMPLEX } = require("../complex");
 const { researchBonus } = require("../research");
+const { POST_EFFECTS } = require("../posts");
 const { addColumns } = require("./columns");
 
 function migrateFactory(db) {
@@ -119,7 +120,8 @@ class FactoryRepo {
         // Étoiles × recherche « Automatisation »
         const research = this.users.research.levels(businessId, now);
         const mult = starMultiplier(stars) * researchBonus(research, "usine");
-        const steady = { perSecond: base.perSecond * mult, perClick: base.perClick * mult };
+        const engineers = 1 + this.users.business.countPost(businessId, "ingenieur") * POST_EFFECTS.machines;
+        const steady = { perSecond: base.perSecond * mult * engineers, perClick: base.perClick * mult };
         const boosted = now < row.boostUntil;
         const boost = boosted ? row.boostMult : 1;
         const elapsed = Math.min(FACTORY.OFFLINE_MS, Math.max(0, now - row.lastTick));
@@ -173,13 +175,41 @@ class FactoryRepo {
         return factory;
     }
 
+    settle(businessId, now = Date.now()) {
+        return this.#settle(businessId, now);
+    }
+
+    // Caisses reçues d'ailleurs (échange, contrat commun) : elles ne comptent pas pour le niveau de l'usine
+    addCrates(businessId, crates, now = Date.now()) {
+        this.#settle(businessId, now);
+        this.db.prepare("UPDATE factories SET crates = crates + ? WHERE businessId = ?").run(crates, businessId);
+    }
+
+    // Faux s'il n'y en a pas assez
+    takeCrates(businessId, crates, now = Date.now()) {
+        if (this.#settle(businessId, now).crates < crates) return false;
+        this.db
+            .prepare("UPDATE factories SET crates = MAX(0, crates - ?) WHERE businessId = ?")
+            .run(crates, businessId);
+        return true;
+    }
+
+    // Production multipliée pendant un temps. Un boost en cours est prolongé, avec le plus fort des deux.
+    grantBoost(businessId, mult, ms, now = Date.now()) {
+        const { boost } = this.#settle(businessId, now);
+        this.db
+            .prepare("UPDATE factories SET boostMult = ?, boostUntil = ? WHERE businessId = ?")
+            .run(Math.max(mult, boost?.mult || 1), (boost ? boost.until : now) + ms, businessId);
+    }
+
     // Clics d'un membre de l'entreprise. Renvoie les caisses fabriquées, ou null s'il n'y travaille pas.
     produce(businessId, userId, clicks, multiplier = 1, now = Date.now()) {
         return this.db.transaction(() => {
             if (!this.getRole(businessId, userId)) return null;
             if (clicks <= 0) return 0;
             const { perClick } = this.#settle(businessId, now);
-            const made = clicks * perClick * multiplier;
+            const worker = this.users.business.getEmployment(userId)?.post === "ouvrier" ? 1 + POST_EFFECTS.clicks : 1;
+            const made = clicks * perClick * multiplier * worker;
             this.db
                 .prepare("UPDATE factories SET crates = crates + ?, produced = produced + ? WHERE businessId = ?")
                 .run(made, made, businessId);
@@ -218,10 +248,10 @@ class FactoryRepo {
     }
 
     // Livre autant de caisses que le plafond du jour le permet. Une part va aux employés (#payWorkers),
-    // le reste au coffre. Renvoie { crates, value, vault, payouts }, ou null si ce n'est pas le patron.
+    // le reste au coffre. Renvoie { crates, value, vault, payouts }, ou null si ce joueur ne peut pas livrer.
     sellCrates(businessId, userId, now = Date.now()) {
         return this.db.transaction(() => {
-            if (this.getRole(businessId, userId) !== "owner") return null;
+            if (!this.users.business.canManage(businessId, userId)) return null;
             const { sale } = this.#settle(businessId, now);
             if (sale.crates <= 0) return { crates: 0, value: 0, vault: 0, payouts: [] };
             this.db
@@ -233,6 +263,7 @@ class FactoryRepo {
             const payouts = this.#payWorkers(businessId, sale, now);
             const vault = sale.value - payouts.reduce((sum, p) => sum + p.amount, 0);
             this.db.prepare("UPDATE businesses SET vault = vault + ? WHERE id = ?").run(vault, businessId);
+            this.users.league.add(businessId, "livraison", sale.value / sale.cap, now);
             return { crates: sale.crates, value: sale.value, vault, payouts };
         })();
     }
@@ -293,6 +324,9 @@ class FactoryRepo {
         this.db.prepare("UPDATE factory_workers SET pending = 0 WHERE businessId = ?").run(businessId);
         // Commandes pas encore honorées : recalculées sur la nouvelle production
         this.db.prepare("DELETE FROM factory_contracts WHERE businessId = ? AND done = 0").run(businessId);
+        // Les caisses mises de côté ailleurs ne doivent pas revenir dans l'usine neuve
+        this.users.trade.forfeitCrates(businessId);
+        this.users.alliance.forfeit(businessId);
     }
 
     // { status: "ok", stars } | { status: "none" (pas le patron) | "level" (niveau insuffisant) | "max" }
@@ -366,12 +400,12 @@ class FactoryRepo {
         })();
     }
 
-    // Honorer une commande avec les caisses du stock (patron seulement).
+    // Honorer une commande avec les caisses du stock (patron ou bras droit).
     // { status: "ok", contract } | { status: "none" | "invalid" (commande inconnue) | "done" | "crates" }
     fulfillContract(businessId, userId, slot, now = Date.now()) {
         if (!isContract(slot)) throw new Error(`Commande invalide : ${slot}`);
         return this.db.transaction(() => {
-            if (this.getRole(businessId, userId) !== "owner") return { status: "none" };
+            if (!this.users.business.canManage(businessId, userId)) return { status: "none" };
             const contract = this.getContracts(businessId, now).find((c) => c.slot === slot);
             if (!contract) return { status: "invalid" };
             if (contract.done) return { status: "done" };
@@ -389,16 +423,12 @@ class FactoryRepo {
             if (contract.money) {
                 this.db.prepare("UPDATE businesses SET vault = vault + ? WHERE id = ?").run(contract.money, businessId);
             }
-            if (contract.potions) this.users.addItem(userId, "potion_temps", contract.potions);
-            if (contract.boostMult) {
-                // Un boost en cours est prolongé ; on garde le plus fort des deux multiplicateurs
-                const active = f.boost;
-                const mult = Math.max(contract.boostMult, active?.mult || 1);
-                const until = (active ? active.until : now) + contract.boostMs;
-                this.db
-                    .prepare("UPDATE factories SET boostMult = ?, boostUntil = ? WHERE businessId = ?")
-                    .run(mult, until, businessId);
+            if (contract.potions) {
+                const { ownerId } = this.users.business.getBusiness(businessId);
+                this.users.addItem(ownerId, "potion_temps", contract.potions);
             }
+            if (contract.boostMult) this.grantBoost(businessId, contract.boostMult, contract.boostMs, now);
+            this.users.league.add(businessId, "commande", 1, now);
             return { status: "ok", contract: { ...contract, done: true } };
         })();
     }

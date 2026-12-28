@@ -138,6 +138,7 @@ function createCamera(canvas, { calm, onClick, onHover }) {
     let touched = false;
     let follow = FOLLOW_TRIP;
     let lastGesture = 0;
+    let walking = false; // la vue suit un promeneur
     const byHand = () => {
         touched = true;
         follow = FOLLOW_HAND;
@@ -184,8 +185,8 @@ function createCamera(canvas, { calm, onClick, onHover }) {
         goal.y = limits.center[1] + dy * k;
     }
     function zoom(factor, clientX, clientY) {
-        const next = clamp(goal.dist / factor, 6, limits.radius * 9);
-        const point = clientX === undefined ? null : ground(clientX, clientY);
+        const next = clamp(goal.dist / factor, walking ? 2.2 : 6, walking ? 16 : limits.radius * 9);
+        const point = walking || clientX === undefined ? null : ground(clientX, clientY);
         const k = 1 - next / goal.dist;
         if (point) move(goal.x + (point[0] - goal.x) * k, goal.y + (point[1] - goal.y) * k);
         goal.dist = next;
@@ -197,6 +198,7 @@ function createCamera(canvas, { calm, onClick, onHover }) {
         byHand();
     }
     function pan(dx, dy) {
+        if (walking) return turn(dx * 0.0065, dy * 0.005);
         const k = (goal.dist * Math.tan(FOV / 2) * 2) / Math.max(1, canvas.clientHeight);
         const [c, s] = [Math.cos(goal.yaw), Math.sin(goal.yaw)];
         const depth = (dy * k) / Math.max(0.35, Math.sin(goal.pitch));
@@ -271,6 +273,28 @@ function createCamera(canvas, { calm, onClick, onHover }) {
         zoom,
         setLimits(next) {
             limits = next;
+        },
+        // Suit un promeneur
+        follow(x, y, z) {
+            if (!walking) {
+                Object.assign(goal, { dist: 5, pitch: 0.62 });
+                trip();
+            }
+            walking = true;
+            Object.assign(goal, { x, y, z });
+            touched = true;
+        },
+        unfollow() {
+            walking = false;
+        },
+        get goal() {
+            return goal;
+        },
+        project(point, matrix) {
+            const [x, y, z] = apply(matrix, point);
+            const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+            const seen = z < 1 && Math.abs(x) < 1.05 && Math.abs(y) < 1.05;
+            return { x: ((x + 1) / 2) * w, y: ((1 - y) / 2) * h, seen };
         },
         focus(x, y, h) {
             const near = Math.max(9, h * 3.6 + 5);

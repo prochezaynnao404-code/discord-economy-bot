@@ -135,8 +135,16 @@ flat in uint vMat;
 uniform float uCut; // hauteur construite du chantier
 uniform float uGhost;
 uniform float uSnow;
+uniform vec4 uPeek; // promeneur à ne pas cacher, puis 1 s'il y en a un
 out vec4 outColor;
 void main() {
+    if (uPeek.w > 0.5 && vPos.z > 0.2) {
+        vec3 d = uPeek.xyz - uEye;
+        float t = dot(vPos - uEye, d) / dot(d, d); // 0 : la vue, 1 : le promeneur
+        float away = distance(vPos, uEye + d * t) / max(t, 0.05);
+        float grain = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+        if (t < 0.34 || (t < 0.97 && away < 0.5 + grain * 0.16)) discard;
+    }
     if (uGhost > 0.5) {
         if (vPos.z < uCut) discard;
         vec3 v = normalize(uEye - vPos);

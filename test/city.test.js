@@ -146,11 +146,28 @@ test("ville : les entreprises ont un bâtiment qui grandit, celle du joueur touj
     eco.business.createBusiness("a", "Chez Alice", 0);
     const { firms } = web.cityView(session);
     assert.strictEqual(firms.length, 40);
-    assert.deepStrictEqual(firms.at(-1), { name: "Chez Alice", owner: "alice", you: true, tier: 0, color: null });
+    const { id, logo, ...mine } = firms.at(-1);
+    assert.deepStrictEqual(mine, {
+        ...{ name: "Chez Alice", slogan: null, sector: null, employees: 0, champion: false },
+        ...{ owner: "alice", you: true, tier: 0, color: null }
+    });
+    assert.strictEqual(id, eco.business.getBusinessByOwner("a").id);
+    assert.match(logo, /^[0-9a-f]{10}$/);
     assert.strictEqual(firms[0].tier, 2);
     assert.strictEqual(firms[0].color, "#12ab34");
     assert.strictEqual(firms[1].color, null);
     assert.strictEqual(web.firmTier({ upgrades: 34, rank: 5 }), 4);
+    eco.close();
+});
+
+test("ville : logo des entreprises en PNG, rien pour une entreprise inconnue", async () => {
+    const { eco, session } = setup();
+    eco.business.createBusiness("a", "Chez Alice", 0);
+    const { id } = eco.business.getBusinessByOwner("a");
+    const png = await web.firmLogo(session, id);
+    assert.strictEqual(png.subarray(1, 4).toString(), "PNG");
+    assert.strictEqual(await web.firmLogo(session, id), png); // gardé en mémoire
+    for (const bad of [NaN, -1, 1.5, id + 1]) assert.strictEqual(web.firmLogo(session, bad), null);
     eco.close();
 });
 
@@ -172,7 +189,8 @@ test("ville 3D : tous les bâtiments se construisent, sur leur parcelle", () => 
     }));
     const gardens = ["fleurs", "sapins", "lanternes", "fontaine", undefined];
     const residents = gardens.map((garden, tier) => ({ tier, you: tier === 1, style: { garden }, word: "Salut !" }));
-    const firms = [0, 1, 2, 3, 4].map((tier) => ({ tier, you: tier === 2, color: null }));
+    const pixels = Array.from({ length: 24 }, (_, r) => Array(24).fill(r % 2 ? "#ffffff" : "#204060"));
+    const firms = [0, 1, 2, 3, 4].map((tier) => ({ tier, you: tier === 2, color: null, champion: tier === 4, pixels }));
     const block = (i, own) => ({
         x: (i % 4) * 4,
         y: -Math.floor(i / 4) * 4,

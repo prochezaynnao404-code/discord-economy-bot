@@ -135,10 +135,32 @@ test("suppression par le propriétaire : employés, robots et stats partent avec
     assert.strictEqual(eco.business.createBusiness("boss", "Corp 2", 1000, now), "ok");
 });
 
+test("robots : chaque modèle rapporte plus, et la page tient dans Discord", () => {
+    const { botsPage } = require("../slashCommands/entreprise");
+    const models = Object.values(BOTS);
+    models.slice(1).forEach((b, i) => {
+        assert.ok(b.income > models[i].income);
+        assert.ok(b.cost / b.income > models[i].cost / models[i].income); // mais moins vite rentabilisé
+    });
+    const { eco, biz } = setup(1_000_000);
+    eco.addMoney("boss", 1e9);
+    assert.strictEqual(eco.business.buyBot("boss", "autonome"), "ok");
+    const page = botsPage(eco.business.getBusinessView(biz.id), 0, { action: "sell", arg: "autonome" });
+    const ids = page.components.flatMap((r) => r.toJSON().components.map((c) => c.custom_id));
+    for (const id of ["biz:bot:buy", "biz:bot:pick", "biz:bot:sell:autonome"]) assert.ok(ids.includes(id), id);
+    assert.strictEqual(new Set(ids).size, ids.length);
+    page.embeds[0].toJSON();
+    assert.strictEqual(eco.business.sellBot("boss", "autonome"), BOTS.autonome.cost / 2);
+    eco.close();
+});
+
 test("salaire : fixé par le patron, payé depuis le coffre puis le passif, les plus récents d'abord privés", () => {
     const t0 = 1_000_000;
     const { eco, biz } = setup(t0);
-    assert.strictEqual(eco.business.setSalary("boss", BUSINESS.SALARY_MAX + 1), "invalid");
+    assert.strictEqual(eco.business.setSalary("boss", -1), "invalid");
+    assert.strictEqual(eco.business.setSalary("boss", 1.5), "invalid");
+    assert.strictEqual(eco.business.setSalary("boss", 5_000_000_000), "ok"); // pas de maximum
+    eco.business.setSalary("boss", 0);
     assert.strictEqual(eco.business.setSalary("personne", 100), "none");
     assert.deepStrictEqual(eco.business.runPayroll(t0), []); // pas de salaire : rien
     assert.strictEqual(eco.business.setSalary("boss", 10_000), "ok");

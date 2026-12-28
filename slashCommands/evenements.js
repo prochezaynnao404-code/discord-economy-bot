@@ -151,6 +151,7 @@ module.exports = {
                             name: ev.TYPES.artifice,
                             value: `Chaque clic : ${range(R.artifice)} (${ev.CONFIG.RAIN_MAX} places) · du 31 décembre au 6 janvier`
                         },
+                        { name: ev.TYPES.carte, value: "Premier clic : une carte de collection (`/cartes album`)" },
                         { name: ev.TYPES.anagramme, value: `Première bonne réponse : ${range(R.anagramme)}` },
                         { name: ev.TYPES.calcul, value: `Première bonne réponse : ${range(R.calcul)}` },
                         {

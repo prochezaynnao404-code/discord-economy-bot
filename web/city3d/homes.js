@@ -163,6 +163,59 @@ function house(m, fx, r, i, x, y) {
 
 const BRANDS = ["#d9694f", "#3f8fb5", "#e0a63a", "#5a9e76", "#8a6cb8"];
 const FIRM_HEIGHT = [0.8, 1.9, 2.1, 3.1, 5];
+const FIRM_ROOF = [0.54, 0.9, 1.55, 2.71, 4];
+// Écran du logo : taille, hauteur du bas, avancée de la façade
+const LOGO_SPOT = [
+    [0.42, 0.56, 0.98],
+    [0.5, 0.66, 1.17],
+    [0.6, 0.82, 1.125],
+    [0.66, 1.78, 1.105],
+    [0.7, 1.72, 1.135]
+];
+
+// Écran dessiné point par point ; les points voisins de même couleur sont réunis.
+// side : 0 = façade sud (+y), 1 = façade est (+x) ; pixels : lignes de couleurs, de haut en bas
+function screen(m, pixels, x, y, z, size, side) {
+    const n = pixels.length;
+    const normal = side ? [1, 0, 0] : [0, 1, 0];
+    // Vu de face, la gauche de l'image est à l'est sur la façade sud, au nord sur la façade est
+    const at = (u, v) => (side ? [x, y + size * (u - 0.5), z + v] : [x + size * (0.5 - u), y, z + v]);
+    pixels.forEach((line, r) => {
+        const [top, low] = [size * (1 - r / n), size * (1 - (r + 1) / n)];
+        for (let from = 0, to = 1; from < n; from = to++) {
+            while (to < n && line[to] === line[from]) to++;
+            const [a, b] = [from / n, to / n];
+            m.poly([at(a, low), at(b, low), at(b, top), at(a, top)], line[from], MAT.NEON, { normal });
+        }
+    });
+}
+
+function logo(m, f, x, y) {
+    if (!f.pixels) return;
+    const [size, z, edge] = LOGO_SPOT[f.tier];
+    const [half, frame, back] = [size / 2, 0.025, 0.04];
+    const bottom = GROUND + z;
+    const wide = size + frame * 2;
+    m.box(x + 0.625 - half - frame, y + edge, bottom - frame, wide, back, wide, "#2b303b", MAT.METAL, 0.006);
+    screen(m, f.pixels, x + 0.625, y + edge + back + 0.004, bottom, size, 0);
+    if (f.tier < 2) return;
+    m.box(x + edge, y + 0.625 - half - frame, bottom - frame, back, wide, wide, "#2b303b", MAT.METAL, 0.006);
+    screen(m, f.pixels, x + edge + back + 0.004, y + 0.625, bottom, size, 1);
+}
+
+// Coupe de l'entreprise de la semaine, sur le toit
+function cup(m, fx, x, y, z) {
+    m.box(x - 0.09, y - 0.09, z, 0.18, 0.18, 0.08, "#3a2f2a");
+    const outline = [
+        [0.06, 0.08],
+        [0.02, 0.12],
+        [0.02, 0.2],
+        [0.09, 0.27],
+        [0.12, 0.42]
+    ];
+    m.lathe(x, y, z, outline, "#f7c948", MAT.METAL);
+    fx.lights.push([x, y, z + 0.3, "#ffd76a", 0.7]);
+}
 
 function firm(m, fx, f, i, x, y) {
     const g = GROUND;
@@ -271,6 +324,8 @@ function firm(m, fx, f, i, x, y) {
         }
     ];
     shapes[f.tier]();
+    logo(m, f, x, y);
+    if (f.champion) cup(m, fx, x + 0.95, y + 0.32, g + FIRM_ROOF[f.tier]);
     // Enseigne lumineuse
     const h = [0.4, 0.5, 1.3, 2.45, 3.75][f.tier];
     const edge = [1.0, 1.15, 1.11, 1.09, 0.98][f.tier];

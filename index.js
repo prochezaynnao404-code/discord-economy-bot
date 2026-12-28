@@ -11,6 +11,7 @@ const { EPHEMERAL, randInt } = require("./utils/helpers");
 const { startAntiNuke } = require("./security/antiNuke");
 const { startWealthTax } = require("./utils/tax");
 const { startEmployeeOfMonth, startPayroll } = require("./utils/business");
+const { startBusinessWeek } = require("./utils/businessWeek");
 const { startLoanCollector } = require("./utils/loans");
 const { startAuctions } = require("./utils/auction");
 const { startRoleRentals } = require("./utils/styleRoles");
@@ -21,6 +22,7 @@ const { startCity } = require("./utils/cityPanel");
 const { startCityNews } = require("./utils/cityNews");
 const { startTournaments } = require("./utils/tournament");
 const { startBoss } = require("./utils/boss");
+const { remember, startEnigma, whisper } = require("./utils/enigmaPanel");
 const { applyBonus } = require("./utils/levels");
 const { announceLevelUp } = require("./utils/levelRender");
 const { setBrand } = require("./utils/theme");
@@ -135,6 +137,12 @@ startEmployeeOfMonth(client, economy);
 startPayroll(client, economy);
 
 // =========================
+// ENTREPRISES : FIN DE SEMAINE (prix, contrats communs, échanges expirés)
+// =========================
+
+startBusinessWeek(client, economy);
+
+// =========================
 // PRÊTS : SAISIES EN CAS DE RETARD (toutes les minutes)
 // =========================
 
@@ -183,6 +191,12 @@ startTournaments(client, economy);
 // =========================
 
 startBoss(client, economy);
+
+// =========================
+// L'ÉNIGME (message d'appel, dalle, murmures après les commandes)
+// =========================
+
+startEnigma(client, economy);
 
 // =========================
 // TEMPS VOCAL (une seule source de vérité)
@@ -374,7 +388,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (!command) return;
 
     try {
+        const last = remember(interaction);
         await command.execute(interaction);
+        whisper(interaction, last).catch((err) => console.error("❌ Énigme (murmure) :", err.message));
     } catch (error) {
         console.error(`❌ Erreur /${interaction.commandName} :`, error);
         const payload = { content: "❌ Une erreur est survenue.", flags: EPHEMERAL };

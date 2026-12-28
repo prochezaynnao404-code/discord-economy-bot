@@ -32,6 +32,8 @@ const CATEGORIES = {
     monument: "🗽 Monument",
     mariage: "💍 Mariage",
     encheres: "🔨 Enchères",
+    cartes: "🃏 Cartes",
+    enigme: "🗝️ Énigme",
     boutique: "🛒 Boutique"
 };
 
@@ -683,6 +685,70 @@ const TITLES = [
         goal: 5,
         value: (c) => c.auctionsWon
     },
+    // Cartes à collectionner (/cartes)
+    {
+        id: "cartophile",
+        name: "Cartophile",
+        rarity: "rare",
+        category: "cartes",
+        hint: "Avoir 15 cartes différentes dans ton album",
+        goal: 15,
+        value: (c) => c.cards
+    },
+    {
+        id: "albumcomplet",
+        name: "Album complet",
+        rarity: "legendaire",
+        category: "cartes",
+        hint: "Avoir les 30 cartes de l'album",
+        goal: 30,
+        value: (c) => c.cards
+    },
+    {
+        id: "oeilbrillant",
+        name: "Œil brillant",
+        rarity: "epique",
+        category: "cartes",
+        hint: "Avoir 3 cartes brillantes",
+        goal: 3,
+        value: (c) => c.shinyCards
+    },
+    {
+        id: "maitreclefs",
+        name: "Maître des Clefs",
+        rarity: "legendaire",
+        category: "enigme",
+        hint: "Résoudre l'Énigme avant tout le monde",
+        goal: 1,
+        value: (c) => c.enigmaFirst
+    },
+    {
+        id: "initie",
+        name: "Initié",
+        rarity: "epique",
+        category: "enigme",
+        hint: "Résoudre l'Énigme",
+        goal: 1,
+        value: (c) => c.enigmaDone
+    },
+    {
+        id: "gardienminuit",
+        name: "Gardien de minuit",
+        rarity: "legendaire",
+        category: "cartes",
+        hint: "Avoir les 6 cartes du Nouvel An 2027",
+        goal: 6,
+        value: (c) => c.eventCards
+    },
+    {
+        id: "duelliste",
+        name: "Duelliste",
+        rarity: "epique",
+        category: "cartes",
+        hint: "Gagner 25 combats de cartes contre des joueurs",
+        goal: 25,
+        value: (c) => c.cardDuels
+    },
     { id: "pharaon", name: "Pharaon", rarity: "mythique", category: "encheres", auction: true },
     { id: "tsar", name: "Tsar", rarity: "mythique", category: "encheres", auction: true },
     { id: "maharadja", name: "Maharadja", rarity: "mythique", category: "encheres", auction: true },
@@ -704,6 +770,7 @@ function titleContext(economy, userId) {
     const business = economy.business.getBusinessByOwner(userId);
     const games = economy.getGameStats(userId);
     const factory = business ? economy.factory.getFactory(business.id) : null;
+    const cardSpecials = economy.collection.specials(userId);
     return {
         bank: user.bank,
         wealth: user.money + user.bank,
@@ -740,10 +807,15 @@ function titleContext(economy, userId) {
         toasts: economy.newYear.toastCount(userId),
         newYearGifts: economy.newYear.bestGifts(userId),
         ...economy.newYear.titleStats(userId),
+        ...economy.enigma.titleStats(userId),
         donated: user.donated,
         giftStreak: economy.cityGoals.streak(userId).best,
         architect: economy.monument.architectCount(userId),
         auctionsWon: user.auctionsWon,
+        cards: economy.collection.countDistinct(userId),
+        shinyCards: cardSpecials.shiny,
+        eventCards: cardSpecials.event,
+        cardDuels: games.find((g) => g.game === "cartes")?.wins ?? 0,
         married: !!economy.marriage.get(userId),
         marriedDays: economy.marriage.marriedDays(userId)
     };

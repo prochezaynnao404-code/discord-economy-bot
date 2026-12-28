@@ -721,7 +721,10 @@
                         ? ` · 🚀 ×${state.boost.mult} jusqu'à ${new Date(state.boost.until).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
                         : "";
                     const ownerBoost = state.ownerBoost ? ` · 🏭 +${Math.round(state.ownerBoost * 100)} %` : "";
-                    setText($("rates"), `${compact(state.perSecond)} / s · ${compact(state.perClick)} / clic${boost}${ownerBoost}`);
+                    setText(
+                        $("rates"),
+                        `${compact(state.perSecond)} / s · ${compact(state.perClick)} / clic${boost}${ownerBoost}`
+                    );
                     setText(
                         $("team"),
                         state.mates
@@ -758,7 +761,7 @@
                             nextStar
                     );
                     const { choice } = state;
-                    $("choice").hidden = !(state.canManage && (choice.delocalize || choice.expand));
+                    $("choice").hidden = !(state.isOwner && (choice.delocalize || choice.expand));
                     $("next-perk").hidden = !(choice.nextPerk && (choice.delocalize || choice.expand));
                     if (choice.nextPerk) {
                         setText(
@@ -844,7 +847,7 @@
                         $("contracts-hint"),
                         `Payées en caisses du stock, sans compter dans le plafond du jour. Nouvelles commandes chaque jour à minuit` +
                             ` (celle de prestige chaque lundi). ${state.contractsDone} honorée(s) en tout.` +
-                            (state.canManage ? "" : " Seul le fondateur peut les honorer.")
+                            (state.canManage ? "" : " Le fondateur ou son bras droit peut les honorer.")
                     );
                     const key = JSON.stringify(state.contracts.map((c) => [c.slot, c.period, c.done, c.crates]));
                     if (key === contractsKey) return;
@@ -1017,7 +1020,7 @@
                                       b.cost.parts.map((x) => ` + ${count(x.n)} ${x.emoji}`).join("")
                                 : "✅ Maximum"
                         );
-                        p.button.hidden = !state.canManage || b.locked;
+                        p.button.hidden = !state.isOwner || b.locked;
                         p.button.disabled = !b.cost;
                         setText(p.button, b.owned ? "Construire un de plus" : "Construire");
                     }

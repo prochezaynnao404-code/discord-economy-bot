@@ -5,8 +5,11 @@ const express = require("express");
 const {
     getCitySession,
     cityView,
+    firmLogo,
     submitDonation,
     submitHouse,
+    submitAvatar,
+    submitWalk,
     submitWord,
     submitVote
 } = require("../utils/citySessions");
@@ -17,8 +20,11 @@ ROUTES DE LA VILLE DES MONUMENTS
 GET  /ville/:jeton        page de la ville (HTML)
 GET  /ville3d.js          moteur 3D de la page (fichiers de web/city3d réunis)
 GET  /api/ville/:jeton    état de la ville vu par ce joueur
+GET  /api/ville/:jeton/logo/:id  logo d'une entreprise (PNG)
 POST /api/ville/:jeton    { amount } : verser au chantier en cours
 POST /api/ville/:jeton/maison    { part, item } : changer le style de sa maison
+POST /api/ville/:jeton/tenue     { part, item } : habiller son personnage
+POST /api/ville/:jeton/promenade { x, y, dir, emote } : sa position ; renvoie les autres promeneurs
 POST /api/ville/:jeton/mot       { text } : son mot du livre d'or ; { remove } : effacer (admin)
 POST /api/ville/:jeton/vote      { kind, rank } : voter pour le prochain monument
 ==================================================
@@ -50,6 +56,7 @@ const load = (name) => {
     return loaded[name].exports;
 };
 window.createCity3D = load("./main").createCity3D;
+window.createStroll = load("./stroll").createStroll;
 window.cityClock = load("./calendar").cityClock;
 window.cityPlan = { ...load("./plan"), garlandColors: load("./festivals").garlandColors };
 })();`;
@@ -74,6 +81,21 @@ function mountCityRoutes(app) {
         res.json(cityView(session));
     });
 
+    app.get("/api/ville/:token/logo/:id", async (req, res, next) => {
+        try {
+            res.set("X-Robots-Tag", "noindex");
+            const session = getCitySession(req.params.token);
+            const png = session && (await firmLogo(session, Number(req.params.id)));
+            if (!png) return res.status(404).json({ error: "expired" });
+            // L'adresse porte la version du logo : le navigateur peut le garder
+            res.set("Cache-Control", "private, max-age=86400");
+            res.set("X-Content-Type-Options", "nosniff");
+            res.type("png").send(png);
+        } catch (err) {
+            next(err);
+        }
+    });
+
     app.post("/api/ville/:token", express.json({ limit: "1kb" }), async (req, res, next) => {
         try {
             noStore(res);
@@ -89,7 +111,17 @@ function mountCityRoutes(app) {
         }
     });
 
-    for (const [name, submit] of Object.entries({ maison: submitHouse, mot: submitWord, vote: submitVote })) {
+    // Appelé plusieurs fois par seconde : ne renvoie que les promeneurs, pas toute la ville
+    app.post("/api/ville/:token/promenade", express.json({ limit: "1kb" }), (req, res) => {
+        noStore(res);
+        const { status, people, every } = submitWalk(req.params.token, req.body);
+        if (status === "expired") return res.status(404).json({ error: "expired" });
+        if (status === "invalid") return res.status(400).json({ error: "invalid" });
+        res.json({ people, every });
+    });
+
+    const actions = { maison: submitHouse, tenue: submitAvatar, mot: submitWord, vote: submitVote };
+    for (const [name, submit] of Object.entries(actions)) {
         app.post(`/api/ville/:token/${name}`, express.json({ limit: "1kb" }), (req, res) => {
             noStore(res);
             const { status, error, message } = submit(req.params.token, req.body);

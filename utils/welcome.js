@@ -398,8 +398,10 @@ function startWelcome(client, economy) {
     });
     client.on("guildMemberRemove", (member) => {
         if (member.user?.bot) return;
+        economy.collection.removeMember(member.id, member.guild.id); // sa carte ne sort plus des paquets d'ici
         sendGreeting(economy, member, "depart").catch((err) => console.error("❌ Message de départ :", err.message));
     });
+    client.on("guildDelete", (guild) => economy.collection.removeGuild(guild.id));
 }
 
 module.exports = {

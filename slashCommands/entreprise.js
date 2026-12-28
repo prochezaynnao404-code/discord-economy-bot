@@ -2,7 +2,6 @@ const {
     SlashCommandBuilder,
     ActionRowBuilder,
     AttachmentBuilder,
-    ButtonBuilder,
     ButtonStyle,
     ComponentType,
     StringSelectMenuBuilder,
@@ -29,22 +28,14 @@ const { businessIcon, renderBusinessCard } = require("../utils/businessRender");
 const { openFactoryPanel } = require("../utils/factoryPanel");
 const { FACTORY } = require("../utils/factory");
 const { BRANCHES, RESEARCH, researchCost, researchDuration, effectText } = require("../utils/research");
+const { ts, bar, btn } = require("../utils/panelUi");
+const { POSTS, DEPUTY, postLabel, seniorityOf } = require("../utils/posts");
+const { TRADE, GOODS } = require("../utils/trade");
+const { openProjects, sellGoods } = require("../utils/projectsPanel");
 
-const ts = (ms, style = "R") => `<t:${Math.floor(ms / 1000)}:${style}>`;
 const NO_PINGS = { parse: [] };
 const IDLE = 10 * 60 * 1000;
 const MEDALS = ["🥇", "🥈", "🥉"];
-
-function bar(ratio, size = 12) {
-    const filled = Math.round(Math.max(0, Math.min(1, ratio)) * size);
-    return "▰".repeat(filled) + "▱".repeat(size - filled);
-}
-
-function btn(id, label, style = ButtonStyle.Secondary, { emoji, disabled = false } = {}) {
-    const b = new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
-    if (emoji) b.setEmoji(emoji);
-    return b;
-}
 
 function navRow(page) {
     const pages = [
@@ -134,6 +125,7 @@ function homePage(view, wallet) {
         btn("biz:refresh", "Actualiser", ButtonStyle.Secondary, { emoji: "🔄" })
     );
     const more = new ActionRowBuilder().addComponents(
+        btn("biz:projects", "Projets", ButtonStyle.Primary, { emoji: "🎲" }),
         btn("biz:nav:research", "Recherche", ButtonStyle.Secondary, { emoji: "🔬" })
     );
     return { embeds: [embed], components: [navRow("home"), actions, more] };
@@ -189,41 +181,66 @@ function botsPage(view, wallet, confirm) {
         })
         .setFooter({ text: `Portefeuille : ${money(wallet)} · revente à 50 % du prix` });
 
-    const buy = new ActionRowBuilder().addComponents(
-        Object.entries(BOTS).map(([type, b]) =>
-            btn(`biz:bot:buy:${type}`, `${b.name} · ${money(b.cost)}`, ButtonStyle.Success, {
-                emoji: b.emoji,
-                disabled: full || b.cost > wallet
-            })
-        )
-    );
-    const sell = new ActionRowBuilder().addComponents(
-        Object.entries(BOTS).map(([type, b]) => {
-            const confirming = confirm?.action === "sell" && confirm.arg === type;
-            return btn(
-                `biz:bot:sell:${type}`,
-                confirming ? `Confirmer (+${money(Math.floor(b.cost / 2))})` : `Revendre ${b.name}`,
-                confirming ? ButtonStyle.Danger : ButtonStyle.Secondary,
-                { disabled: !bots[type] }
-            );
-        })
-    );
-    return { embeds: [embed], components: [navRow("bots"), buy, sell] };
+    const rows = [navRow("bots")];
+    if (!full) rows.push(botMenu("biz:bot:buy", "🛒 Acheter un robot…", Object.entries(BOTS), buyHint(wallet)));
+    const owned = Object.entries(BOTS).filter(([type]) => bots[type]);
+    if (owned.length) {
+        rows.push(botMenu("biz:bot:pick", "💸 Revendre un robot…", owned, (b) => `Rapporte ${money(b.cost / 2)}`));
+    }
+    if (confirm?.action === "sell" && bots[confirm.arg]) {
+        const { name, emoji, cost } = BOTS[confirm.arg];
+        rows.push(
+            new ActionRowBuilder().addComponents(
+                btn(`biz:bot:sell:${confirm.arg}`, `Revendre ${name} (+${money(cost / 2)})`, ButtonStyle.Danger, {
+                    emoji
+                }),
+                btn("biz:nav:bots:cancel", "Annuler")
+            )
+        );
+    }
+    return { embeds: [embed], components: rows };
 }
+
+const buyHint = (wallet) => (b) =>
+    `+${money(b.income)} / h${b.cost > wallet ? ` · il te manque ${money(b.cost - wallet)}` : ""}`;
+
+const botMenu = (id, placeholder, list, hint) =>
+    new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder()
+            .setCustomId(id)
+            .setPlaceholder(placeholder)
+            .addOptions(
+                list.map(([value, b]) => ({
+                    label: `${b.name} · ${money(b.cost)}`,
+                    description: hint(b),
+                    emoji: b.emoji,
+                    value
+                }))
+            )
+    );
+
+const STAFF_LINES = 12;
 
 async function staffPage(view, client, confirm) {
     const { biz, employees, stats } = view;
     const lines = employees.map(
         (e, i) =>
             `${MEDALS[i] || "▫️"} <@${e.userId}> — ${money(e.contributed)} rapportés · ${e.works} service(s) · depuis ${ts(e.hiredAt)}\n` +
-            `└ 💵 ${money(e.salaryEarned)} de salaire · 🏭 ${money(e.factoryEarned)} de l'usine`
+            `└ ${postLabel(e.post)} · 💵 ${money(e.salaryEarned)} de salaire · 🏭 ${money(e.factoryEarned)} de l'usine`
     );
+    const posts = Object.values(POSTS).map(
+        (p) => `${p.emoji} **${p.name}**${p.max ? ` (${p.max} max)` : ""} : ${p.effect}`
+    );
+
+    // Discord limite la longueur du message : les premiers en détail, les autres restent dans les menus
+    const shown = lines.slice(0, STAFF_LINES);
+    if (lines.length > shown.length) shown.push(`_… et ${lines.length - shown.length} autre(s)_`);
 
     const embed = new EmbedBuilder()
         .setTitle(`👥 Employés — ${biz.name} (${employees.length}/${stats.maxEmployees})`)
         .setColor("Green")
         .setDescription(
-            (lines.length ? lines.join("\n") : "_Aucun employé humain pour l'instant._") +
+            (shown.length ? shown.join("\n") : "_Aucun employé humain pour l'instant._") +
                 `\n\n**💵 Salaire : ${money(biz.salary)} / jour** par employé` +
                 (biz.salary ? ` (${money(biz.salary * employees.length)} / jour au total)` : "") +
                 "\nVersé à minuit depuis le coffre puis le revenu passif. Change-le avec `/entreprise salaire`." +
@@ -232,7 +249,8 @@ async function staffPage(view, client, confirm) {
                 `• Chaque employé ajoute **+${Math.round(BUSINESS.EMPLOYEE_BONUS * 100)} %** au revenu passif\n` +
                 `• À chaque \`/work\`, **${Math.round(BUSINESS.WORK_SHARE * 100)} %** de son salaire est versé en plus dans ton coffre\n` +
                 `• L'employé touche **+${Math.round(workBonus(view.perks.rank) * 100)} %** de salaire et peut devenir employé du mois`
-        );
+        )
+        .addFields({ name: "🪪 Les postes", value: posts.join("\n") });
 
     const rows = [navRow("staff")];
     if (employees.length < stats.maxEmployees) {
@@ -256,6 +274,32 @@ async function staffPage(view, client, confirm) {
                     .setCustomId("biz:fire")
                     .setPlaceholder("🚪 Licencier un employé…")
                     .addOptions(options)
+            ),
+            new ActionRowBuilder().addComponents(
+                new StringSelectMenuBuilder()
+                    .setCustomId("biz:post")
+                    .setPlaceholder("🪪 Donner un poste à…")
+                    .addOptions(
+                        options.map((o, i) => ({ ...o, description: POSTS[employees[i].post]?.name ?? "Sans poste" }))
+                    )
+            )
+        );
+    }
+    if (confirm?.action === "post") {
+        rows.push(
+            new ActionRowBuilder().addComponents(
+                new StringSelectMenuBuilder()
+                    .setCustomId(`biz:postok:${confirm.arg}`)
+                    .setPlaceholder(`Quel poste pour ${confirm.label} ?`.slice(0, 150))
+                    .addOptions([
+                        ...Object.entries(POSTS).map(([value, p]) => ({
+                            label: p.name,
+                            description: p.effect,
+                            emoji: p.emoji,
+                            value
+                        })),
+                        { label: "Sans poste", value: "aucun" }
+                    ])
             )
         );
     }
@@ -528,7 +572,24 @@ async function employeeMenu(interaction, job) {
                   : "")
             : "Pas encore de `/work` ce mois-ci. Au boulot !"
     });
+    const { days, bonus, next } = seniorityOf(job.hiredAt);
     embed.addFields(
+        {
+            name: "🪪 Ton poste",
+            value:
+                (POSTS[job.post]
+                    ? `**${postLabel(job.post)}** : ${POSTS[job.post].effect}`
+                    : "Pas de poste pour l'instant") +
+                (job.post === DEPUTY ? "\nTes outils : `/entreprise projets` et `/entreprise usine`" : "")
+        },
+        {
+            name: `🎂 Ancienneté : ${days} jour(s)`,
+            value:
+                (bonus ? `+${Math.round(bonus * 100)} % sur \`/work\`. ` : "") +
+                (next
+                    ? `À ${next.days} jours : +${Math.round(next.bonus * 100)} % et une prime de ${money(next.prime)} (une seule fois, avec au moins ${next.days} services)`
+                    : "Tu as atteint le dernier palier, bravo !")
+        },
         {
             name: "💵 Ta paye",
             value:
@@ -616,6 +677,8 @@ async function profileMessage(client, biz) {
         )
         .setImage("attachment://entreprise.png");
     if (biz.description) embed.setDescription(biz.description);
+    const wins = economy.league.wins(biz.id);
+    if (wins) embed.addFields({ name: "🏁 Entreprise de la semaine", value: `${wins} fois`, inline: true });
     if (stats.botCount) {
         embed.addFields({
             name: "🤖 Robots",
@@ -740,7 +803,8 @@ HISTORIQUE DE PAYE (7 jours)
 const PAY_KINDS = {
     salaire: { emoji: "💵", label: "Salaires" },
     usine: { emoji: "🏭", label: "Usine" },
-    prime: { emoji: "🏆", label: "Primes" }
+    prime: { emoji: "🏆", label: "Primes" },
+    anciennete: { emoji: "🎂", label: "Ancienneté" }
 };
 const WEEK = 7 * 24 * HOUR;
 
@@ -834,6 +898,7 @@ function introEmbed() {
                 "👥 **Employés humains** : boostent le revenu et versent une part de leur `/work`\n" +
                 "🏆 **Employé du mois** : une prime pour le meilleur employé chaque mois\n" +
                 "🏭 **Usine** : un jeu de clics en équipe pour fabriquer et livrer des caisses\n" +
+                "🎲 **Projets** : une décision par jour, des contrats et des échanges avec les autres entreprises\n" +
                 "🪪 **Profil** : un logo, un slogan et des couleurs à ton image\n\n" +
                 "_Tu peux aussi te faire embaucher par un autre joueur._"
         );
@@ -846,6 +911,8 @@ COMMANDE
 */
 
 module.exports = {
+    staffPage, // pour les tests
+    botsPage,
     data: new SlashCommandBuilder()
         .setName("entreprise")
         .setDescription("Gérer ton entreprise : revenu passif, améliorations, employés")
@@ -945,7 +1012,36 @@ module.exports = {
                         .setDescription("Salaire quotidien par employé (0 pour aucun)")
                         .setRequired(true)
                         .setMinValue(0)
-                        .setMaxValue(BUSINESS.SALARY_MAX)
+                )
+        )
+        .addSubcommand((s) =>
+            s
+                .setName("projets")
+                .setDescription("Décision du jour, contrat commun, échanges et entreprise de la semaine")
+        )
+        .addSubcommand((s) =>
+            s
+                .setName("vendre")
+                .setDescription("Vendre des caisses ou des ressources aux autres entreprises")
+                .addStringOption((o) =>
+                    o
+                        .setName("marchandise")
+                        .setDescription("Ce que tu vends")
+                        .setRequired(true)
+                        .addChoices(
+                            Object.entries(GOODS).map(([value, g]) => ({ name: `${g.emoji} ${g.name}`, value }))
+                        )
+                )
+                .addIntegerOption((o) =>
+                    o
+                        .setName("quantite")
+                        .setDescription("Nombre d'unités")
+                        .setRequired(true)
+                        .setMinValue(TRADE.MIN_UNITS)
+                        .setMaxValue(TRADE.MAX_UNITS)
+                )
+                .addIntegerOption((o) =>
+                    o.setName("prix").setDescription("Prix de tout le lot, en $").setRequired(true).setMinValue(1)
                 )
         )
         .addSubcommand((s) =>
@@ -977,6 +1073,8 @@ module.exports = {
         const userId = interaction.user.id;
 
         if (sub === "usine") return openFactoryPanel(interaction);
+        if (sub === "projets") return openProjects(interaction);
+        if (sub === "vendre") return sellGoods(interaction);
         if (sub === "profil") return showProfile(interaction);
         if (sub === "modifier") return editProfile(interaction);
 
@@ -1053,12 +1151,20 @@ module.exports = {
                     `└ ${money(b.totalEarned)} encaissés · ${money(stats.hourly)} / h · 👥 ${b.employeeCount}`
                 );
             });
+            const week = economy.league
+                .ranking()
+                .slice(0, 3)
+                .map((r, i) => `${MEDALS[i]} **${r.name}** : ${r.points} points`);
             return interaction.reply({
                 embeds: [
                     new EmbedBuilder()
                         .setTitle("🏆 Classement des entreprises")
                         .setColor("Gold")
                         .setDescription(lines.join("\n") || "_Aucune entreprise pour l'instant._")
+                        .addFields({
+                            name: "🏁 Cette semaine",
+                            value: week.join("\n") || "_Pas encore de points : `/entreprise projets`_"
+                        })
                 ],
                 allowedMentions: NO_PINGS
             });
@@ -1088,6 +1194,7 @@ module.exports = {
 
                 // Ces boutons ouvrent leur propre message : le tableau de bord ne change pas
                 if (action === "factory") return await openFactoryPanel(i);
+                if (action === "projects") return await openProjects(i);
                 if (action === "profile") {
                     const biz = economy.business.getBusinessByOwner(userId);
                     if (!biz) return await i.update(await renderOwner(interaction, page));
@@ -1132,21 +1239,22 @@ module.exports = {
                         none: "❌ Tu n'as plus d'entreprise."
                     }[status];
                 } else if (action === "bot" && arg === "buy") {
-                    const status = economy.business.buyBot(userId, extra);
+                    const type = i.values[0];
+                    const status = economy.business.buyBot(userId, type);
                     notice = {
-                        ok: `✅ ${BOTS[extra].emoji} **${BOTS[extra].name}** installé !`,
+                        ok: `✅ ${BOTS[type].emoji} **${BOTS[type].name}** installé !`,
                         full: "❌ Plus d'emplacement : améliore l'**Automatisation**.",
-                        money: `❌ Il te faut ${money(BOTS[extra].cost)} en poche.`,
+                        money: `❌ Il te faut ${money(BOTS[type].cost)} en poche.`,
                         none: "❌ Tu n'as plus d'entreprise."
                     }[status];
+                } else if (action === "bot" && arg === "pick") {
+                    confirm = { action: "sell", arg: i.values[0] };
                 } else if (action === "bot" && arg === "sell") {
                     if (previousConfirm?.action === "sell" && previousConfirm.arg === extra) {
                         const refund = economy.business.sellBot(userId, extra);
                         notice = refund
                             ? `💸 ${BOTS[extra].name} revendu pour ${money(refund)}.`
                             : "❌ Aucun robot à revendre.";
-                    } else {
-                        confirm = { action: "sell", arg: extra };
                     }
                 } else if (action === "hire") {
                     await i.update(await renderOwner(interaction, page, confirm));
@@ -1157,6 +1265,16 @@ module.exports = {
                 } else if (action === "fire") {
                     const targetId = i.values[0];
                     confirm = { action: "fire", arg: targetId, label: await userLabel(i.client, targetId) };
+                } else if (action === "post") {
+                    const targetId = i.values[0];
+                    confirm = { action: "post", arg: targetId, label: await userLabel(i.client, targetId) };
+                } else if (action === "postok") {
+                    const post = i.values[0] === "aucun" ? null : i.values[0];
+                    notice = {
+                        ok: `🪪 <@${arg}> : **${postLabel(post)}**.`,
+                        none: "❌ Cet employé ne travaille plus chez toi.",
+                        full: `❌ Il n'y a plus de place au poste ${postLabel(post)}. Change d'abord le poste de quelqu'un.`
+                    }[economy.business.setPost(userId, arg, post)];
                 } else if (action === "fireok") {
                     const biz = economy.business.getBusinessByOwner(userId);
                     const ok = biz && economy.business.removeEmployee(arg, biz.id);

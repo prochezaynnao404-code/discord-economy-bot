@@ -8,7 +8,8 @@ const GAMES = {
     morpion: "❌ Morpion",
     pfc: "✂️ Pierre-feuille-ciseaux",
     bataillenavale: "🚢 Bataille navale",
-    pendu: "🪢 Pendu"
+    pendu: "🪢 Pendu",
+    cartes: "🃏 Combat de cartes"
 };
 
 function label(key) {

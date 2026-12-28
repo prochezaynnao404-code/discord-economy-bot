@@ -25,6 +25,14 @@ const { CityLifeRepo, migrateCityLife } = require("./db/cityLife");
 const { CityGoalsRepo, migrateCityGoals } = require("./db/cityGoals");
 const { ResearchRepo, migrateResearch } = require("./db/research");
 const { MarriageRepo, migrateMarriage } = require("./db/marriage");
+const { DecisionRepo, migrateDecisions } = require("./db/decisions");
+const { TradeRepo, migrateTrade } = require("./db/trade");
+const { AllianceRepo, migrateAlliance } = require("./db/alliance");
+const { LeagueRepo, migrateLeague } = require("./db/league");
+const { CollectionRepo, migrateCollection } = require("./db/collection");
+const { CardMarketRepo, migrateCardMarket } = require("./db/cardMarket");
+const { EnigmaRepo, migrateEnigma } = require("./db/enigma");
+const { AvatarRepo, migrateAvatar } = require("./db/avatar");
 
 // Colonnes de la table users : ajoutées automatiquement si elles manquent
 const USER_COLUMNS = {
@@ -130,6 +138,14 @@ function migrate(db) {
     migrateCityGoals(db);
     migrateResearch(db);
     migrateMarriage(db);
+    migrateDecisions(db);
+    migrateTrade(db);
+    migrateAlliance(db);
+    migrateLeague(db);
+    migrateCollection(db);
+    migrateCardMarket(db);
+    migrateEnigma(db);
+    migrateAvatar(db);
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS inventory (
@@ -199,6 +215,14 @@ class Economy {
         this.house = new HouseRepo(this.db, this);
         this.research = new ResearchRepo(this.db, this);
         this.marriage = new MarriageRepo(this.db, this);
+        this.decisions = new DecisionRepo(this.db, this);
+        this.trade = new TradeRepo(this.db, this);
+        this.alliance = new AllianceRepo(this.db, this);
+        this.league = new LeagueRepo(this.db, this);
+        this.collection = new CollectionRepo(this.db, this);
+        this.cardMarket = new CardMarketRepo(this.db, this, this.collection);
+        this.enigma = new EnigmaRepo(this.db, this.collection);
+        this.avatar = new AvatarRepo(this.db, this);
     }
 
     // ---------- Utilisateurs ----------

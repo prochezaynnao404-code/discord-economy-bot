@@ -298,6 +298,10 @@ module.exports = {
     contractUnlocked,
     contractPeriod,
     makeContract,
+    roundUp,
+    stableIndex,
+    CONTRACT_CLICKS,
+    CONTRACT_MIN_RATE,
     contractReward,
     compact,
     ClickTracker

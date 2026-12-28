@@ -1,5 +1,4 @@
 const {
-    BUSINESS,
     UPGRADES,
     BOTS,
     PERK_EFFECTS,
@@ -9,6 +8,7 @@ const {
     accruedPassive,
     monthKey
 } = require("../business");
+const { POSTS, DEPUTY, isPost, SENIORITY, primeLevel } = require("../posts");
 const { addColumns } = require("./columns");
 
 const PAY_LOG_KEEP = 30 * 24 * 60 * 60 * 1000;
@@ -38,7 +38,8 @@ const EMPLOYEE_COLUMNS = {
     contributed: "INTEGER NOT NULL DEFAULT 0",
     works: "INTEGER NOT NULL DEFAULT 0",
     salaryEarned: "INTEGER NOT NULL DEFAULT 0", // salaires reçus depuis l'embauche
-    factoryEarned: "INTEGER NOT NULL DEFAULT 0" // parts des livraisons de l'usine reçues
+    factoryEarned: "INTEGER NOT NULL DEFAULT 0", // parts des livraisons de l'usine reçues
+    post: "TEXT" // voir utils/posts.js ; NULL = sans poste
 };
 
 function migrateBusiness(db) {
@@ -54,6 +55,11 @@ function migrateBusiness(db) {
             userId TEXT NOT NULL UNIQUE,
             hiredAt INTEGER NOT NULL,
             PRIMARY KEY (businessId, userId)
+        );
+        -- Dernier palier d'ancienneté récompensé : gardé même si le joueur change d'entreprise
+        CREATE TABLE IF NOT EXISTS loyalty_primes (
+            userId TEXT PRIMARY KEY,
+            level INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS business_bots (
             businessId INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
@@ -83,7 +89,7 @@ function migrateBusiness(db) {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             businessId INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
             userId TEXT NOT NULL,
-            kind TEXT NOT NULL, -- "salaire" | "usine" | "prime"
+            kind TEXT NOT NULL, -- "salaire" | "usine" | "prime" | "anciennete"
             amount INTEGER NOT NULL,
             at INTEGER NOT NULL
         );
@@ -184,7 +190,8 @@ class BusinessRepo {
         const employees = this.getEmployees(businessId);
         const perks = perksOf(this.perkRank(businessId));
         const research = this.money.research.levels(businessId, now);
-        const stats = businessStats(biz, bots, employees.length, perks.rank, research);
+        const sellers = employees.filter((e) => e.post === "vendeur").length;
+        const stats = businessStats(biz, bots, employees.length, perks.rank, research, sellers);
         const passive = accruedPassive(biz, stats, now);
         return { biz, bots, employees, stats, perks, passive, collectable: passive + biz.vault };
     }
@@ -206,6 +213,20 @@ class BusinessRepo {
             .prepare("UPDATE businesses SET pending = ?, lastSettle = ? WHERE id = ?")
             .run(view.passive, now, businessId);
         return view;
+    }
+
+    // Ajoute (ou retire, si delta est négatif) de l'argent au coffre, puis au revenu passif.
+    // Faux si l'entreprise n'a pas assez : rien n'est retiré.
+    moveCash(businessId, delta, now = Date.now()) {
+        return this.db.transaction(() => {
+            const view = this.settleBusiness(businessId, now);
+            if (!view || view.collectable + delta < 0) return false;
+            const vault = view.biz.vault + delta;
+            this.db
+                .prepare("UPDATE businesses SET vault = ?, pending = ? WHERE id = ?")
+                .run(Math.max(0, vault), view.passive + Math.min(0, vault), businessId);
+            return true;
+        })();
     }
 
     collectBusiness(ownerId, now = Date.now()) {
@@ -248,9 +269,9 @@ class BusinessRepo {
         })();
     }
 
-    // Salaire quotidien versé à chaque employé. "ok" | "none" | "invalid"
+    // Salaire quotidien versé à chaque employé, sans maximum : il n'est payé que si l'entreprise a l'argent. "ok" | "none" | "invalid"
     setSalary(ownerId, amount) {
-        if (!Number.isInteger(amount) || amount < 0 || amount > BUSINESS.SALARY_MAX) return "invalid";
+        if (!Number.isSafeInteger(amount) || amount < 0) return "invalid";
         const result = this.db.prepare("UPDATE businesses SET salary = ? WHERE ownerId = ?").run(amount, ownerId);
         return result.changes ? "ok" : "none";
     }
@@ -299,6 +320,33 @@ class BusinessRepo {
                 });
             }
             return results;
+        })();
+    }
+
+    // Primes d'ancienneté : le palier atteint par chaque employé, payé une seule fois par la maison.
+    // Renvoie [{ userId, businessName, level, prime }]
+    payLoyalty(now = Date.now()) {
+        return this.db.transaction(() => {
+            const paid = [];
+            const mark = this.db.prepare(
+                "INSERT INTO loyalty_primes (userId, level) VALUES (?, ?) ON CONFLICT(userId) DO UPDATE SET level = excluded.level"
+            );
+            const rows = this.db
+                .prepare(
+                    `SELECT e.*, b.name, COALESCE(l.level, 0) AS paidLevel FROM employees e
+                     JOIN businesses b ON b.id = e.businessId LEFT JOIN loyalty_primes l ON l.userId = e.userId`
+                )
+                .all();
+            for (const e of rows) {
+                const level = primeLevel(e.hiredAt, e.works, now);
+                if (level <= e.paidLevel) continue;
+                const { prime } = SENIORITY[level - 1];
+                mark.run(e.userId, level);
+                this.money.addMoney(e.userId, prime);
+                this.logPay(e.businessId, e.userId, "anciennete", prime, now);
+                paid.push({ userId: e.userId, businessName: e.name, level, prime });
+            }
+            return paid;
         })();
     }
 
@@ -392,6 +440,37 @@ class BusinessRepo {
         );
     }
 
+    // Le patron, ou son bras droit : livrer, vendre, décider
+    canManage(businessId, userId) {
+        if (this.getBusiness(businessId)?.ownerId === userId) return true;
+        const job = this.getEmployment(userId);
+        return job?.businessId === businessId && job.post === DEPUTY;
+    }
+
+    // Le patron donne un poste à un employé (null : aucun). "ok" | "none" | "full" (plus de place à ce poste)
+    setPost(ownerId, userId, post, now = Date.now()) {
+        if (post !== null && !isPost(post)) throw new Error(`Poste invalide : ${post}`);
+        return this.db.transaction(() => {
+            const biz = this.getBusinessByOwner(ownerId);
+            const job = this.getEmployment(userId);
+            if (!biz || job?.businessId !== biz.id) return "none";
+            const others = this.getEmployees(biz.id).filter((e) => e.post === post && e.userId !== userId);
+            if (post && POSTS[post].max !== null && others.length >= POSTS[post].max) return "full";
+            // Les postes changent la production : on enregistre d'abord ce qui est déjà fait
+            this.settleBusiness(biz.id, now);
+            this.money.factory.settle(biz.id, now);
+            this.money.complex.settle(biz.id, now);
+            this.db.prepare("UPDATE employees SET post = ? WHERE userId = ?").run(post, userId);
+            return "ok";
+        })();
+    }
+
+    countPost(businessId, post) {
+        return this.db
+            .prepare("SELECT COUNT(*) AS n FROM employees WHERE businessId = ? AND post = ?")
+            .get(businessId, post).n;
+    }
+
     // "ok" | "taken" (déjà employé ou patron) | "full" (plus de place)
     hire(businessId, userId, now = Date.now()) {
         return this.db.transaction(() => {
@@ -434,6 +513,7 @@ class BusinessRepo {
                      contributed = contributed + excluded.contributed`
                 )
                 .run(job.businessId, userId, monthKey(now), share);
+            this.money.league.add(job.businessId, "travail", 1, now);
             return job;
         })();
     }
@@ -563,7 +643,8 @@ class BusinessRepo {
     cityBusinesses(limit) {
         return this.db
             .prepare(
-                `SELECT b.id, b.ownerId, b.name, b.color,
+                `SELECT b.id, b.ownerId, b.name, b.color, b.slogan, b.sector,
+                        (SELECT COUNT(*) FROM employees e WHERE e.businessId = b.id) AS employees,
                         b.marketing + b.bureaux + b.coffre + b.automatisation AS upgrades,
                         COALESCE(f.stars, 0) + COALESCE(c.level, 0) AS rank
                  FROM businesses b

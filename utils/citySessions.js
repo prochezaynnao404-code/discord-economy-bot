@@ -10,6 +10,10 @@ const { cityClock } = require("../web/city3d/calendar");
 const { isBotAdmin } = require("../config");
 const { WORD_MAX } = require("./cityLife");
 const { HOUSE_PARTS, houseItem, houseStyle } = require("./house");
+const { AVATAR_PARTS, avatarItem, avatarStyle } = require("./avatar");
+const { EMOTES, walk } = require("./cityWalk");
+const { SECTORS } = require("./businessProfile");
+const { businessIcon, iconVersion } = require("./businessRender");
 
 /*
 ==================================================
@@ -85,17 +89,24 @@ const houseTier = (donated) => HOUSE_TIERS.filter((min) => donated >= min).lengt
 const firmTier = ({ upgrades, rank }) => FIRM_TIERS.filter((min) => upgrades + rank * 5 >= min).length - 1;
 
 // Les entreprises gardent leur place (ordre de création) ; celle du joueur est toujours là
-function firmsView(client, economy, userId) {
+function firmsView(client, economy, userId, now = Date.now()) {
     const firms = economy.business.cityBusinesses(MAX_FIRMS + 1);
     const shown = firms.slice(0, MAX_FIRMS);
     if (!shown.some((f) => f.ownerId === userId) && economy.business.getBusinessByOwner(userId)) {
         const mine = economy.business.cityBusinesses(-1).find((f) => f.ownerId === userId);
         shown.splice(MAX_FIRMS - 1, 1, mine);
     }
+    const champion = economy.league.champion(now);
     return shown
         .sort((a, b) => a.id - b.id)
         .map((f) => ({
+            id: f.id,
             name: f.name,
+            slogan: f.slogan,
+            sector: SECTORS[f.sector]?.name ?? null,
+            employees: f.employees,
+            champion: f.id === champion, // entreprise de la semaine
+            logo: iconVersion(economy, f),
             owner: userName(client, f.ownerId),
             you: f.ownerId === userId,
             tier: firmTier(f),
@@ -103,20 +114,30 @@ function firmsView(client, economy, userId) {
         }));
 }
 
-// Boutique de la maison ; null tant que le joueur n'a rien donné (il n'a pas de maison)
-function houseShop(economy, userId) {
-    const house = economy.house.get(userId);
-    const owned = economy.house.owned(userId);
-    return Object.entries(HOUSE_PARTS).map(([part, { name, items }]) => ({
+// Articles d'une boutique (maison ou personnage) : current = { partie: article }, owned = Set de "partie:article"
+function shopView(parts, current, owned) {
+    return Object.entries(parts).map(([part, { name, items }]) => ({
         part,
         name,
         items: Object.entries(items).map(([id, item]) => ({
             id,
             ...item,
             owned: !item.price || owned.has(`${part}:${id}`),
-            active: house[part] === id
+            active: current[part] === id
         }))
     }));
+}
+
+const houseShop = (economy, userId) => shopView(HOUSE_PARTS, economy.house.get(userId), economy.house.owned(userId));
+
+// Le personnage est pour tout le monde, même sans maison
+function avatarView(economy, userId) {
+    const avatar = economy.avatar.get(userId);
+    return {
+        shop: shopView(AVATAR_PARTS, avatar, economy.avatar.owned(userId)),
+        style: avatarStyle(avatar),
+        emotes: EMOTES
+    };
 }
 
 // Fête en cours ; l'anniversaire est celui du serveur Discord d'où vient le lien
@@ -220,8 +241,9 @@ function cityView({ client, economy, userId, guildId }, now = Date.now()) {
         word: words.get(userId) ?? "",
         wordMax: WORD_MAX,
         residents: owners.map(resident),
-        firms: firmsView(client, economy, userId),
+        firms: firmsView(client, economy, userId, now),
         house: user.donated > 0 ? houseShop(economy, userId) : null,
+        avatar: avatarView(economy, userId),
         party: partyView(client, guildId, now),
         week: weekView(economy, userId, now),
         streak: economy.cityGoals.streak(userId, now),
@@ -248,12 +270,29 @@ function photoCity(economy, festival, now = Date.now()) {
             residents: economy.monument
                 .allTimeDonors(MAX_RESIDENTS)
                 .map(({ userId, amount }) => ({ tier: houseTier(amount), style: houseStyle(styles.get(userId)) })),
-            firms: firmsView(null, economy, null).map(({ tier, color }) => ({ tier, color })),
+            firms: firmsView(null, economy, null, now).map(({ tier, color, champion }) => ({ tier, color, champion })),
             party: festival && { id: festival.id }
         },
         season: cityClock(new Date(now)).season,
         caption: { name: monument.name, ratio: raised / monument.goal }
     };
+}
+
+const logos = new Map(); // "entreprise|version" -> promesse du PNG
+const LOGOS_KEPT = 100;
+
+// Logo d'une entreprise pour la ville ; null si elle n'existe pas
+function firmLogo({ economy }, id) {
+    const biz = Number.isSafeInteger(id) ? economy.business.getBusiness(id) : null;
+    if (!biz) return null;
+    const key = `${id}|${iconVersion(economy, biz)}`;
+    if (!logos.has(key)) {
+        if (logos.size >= LOGOS_KEPT) logos.delete(logos.keys().next().value);
+        const png = businessIcon(economy, biz);
+        png.catch(() => logos.delete(key));
+        logos.set(key, png);
+    }
+    return logos.get(key);
 }
 
 // Un monument terminé depuis la page est annoncé dans le salon d'où vient le lien
@@ -311,6 +350,24 @@ function submitHouse(token, body, now = Date.now()) {
     return { status: "ok", message: result.paid ? `🏡 ${label}, acheté ${money(result.paid)}.` : `🏡 ${label}.` };
 }
 
+function submitAvatar(token, body, now = Date.now()) {
+    const session = getCitySession(token, now);
+    if (!session) return { status: "expired" };
+    const result = session.economy.avatar.choose(session.userId, body?.part, body?.item);
+    if (result.status === "invalid") return { status: "invalid" };
+    session.expiresAt = now + TTL;
+    if (result.status === "money") return { status: "refused", error: `Il te faut ${money(result.price)} en poche.` };
+    const label = `${AVATAR_PARTS[body.part].name} : ${avatarItem(body.part, body.item).name.toLowerCase()}`;
+    return { status: "ok", message: result.paid ? `🧍 ${label}, acheté ${money(result.paid)}.` : `🧍 ${label}.` };
+}
+
+// Position du promeneur, et celles des autres (voir cityWalk.js)
+function submitWalk(token, body, now = Date.now()) {
+    const session = getCitySession(token, now);
+    if (!session) return { status: "expired" };
+    return walk(session, body, (id) => userName(session.client, id), now);
+}
+
 const WORD_ERRORS = {
     home: "Donne d'abord au chantier : il te faut une maison en ville pour laisser un mot.",
     long: `Ton mot est trop long (${WORD_MAX} caractères maximum).`,
@@ -359,6 +416,9 @@ module.exports = {
     openCitySession,
     getCitySession,
     cityView,
+    firmLogo,
+    submitAvatar,
+    submitWalk,
     photoCity,
     submitDonation,
     submitHouse,

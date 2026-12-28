@@ -4,6 +4,8 @@ const model = { ...require("./props"), ...require("./monuments"), ...require("./
 const glsl = require("./shaders");
 const { buildCity, createTraffic, SEA } = require("./scene");
 const { createCamera, multiply, lookAt, ortho, invert } = require("./camera");
+const { createGround } = require("./ground");
+const { PIECES, createPeople } = require("./people");
 
 /*
 ==================================================
@@ -264,7 +266,8 @@ const MOVING = {
     bird: model.bird,
     crane: model.craneJib,
     wheel: model.wheel,
-    frame: model.frame
+    frame: model.frame,
+    ...PIECES
 };
 const shape = (draw) => {
     const m = new Mesh();
@@ -285,7 +288,26 @@ function sunLight(n) {
     return { uSunDir: dir.map((v) => v / l), uSunCol: color };
 }
 
-function start(gl, canvas, { onSelect, onHover, onLost }) {
+// Premier bâtiment touché par un rayon
+function firstHit(plots, { eye, dir }) {
+    let [best, found] = [Infinity, null];
+    for (const p of plots) {
+        const [lo, hi] = [
+            [p.x, p.y, 0],
+            [p.x + p.s, p.y + p.s, p.h]
+        ];
+        let [near, far] = [0, Infinity];
+        for (let i = 0; i < 3; i++) {
+            const [a, b] = [(lo[i] - eye[i]) / dir[i], (hi[i] - eye[i]) / dir[i]];
+            near = Math.max(near, Math.min(a, b));
+            far = Math.min(far, Math.max(a, b));
+        }
+        if (near < far && near < best) [best, found] = [near, p.id];
+    }
+    return found;
+}
+
+function start(gl, canvas, { onSelect, onHover, onLost, onPeople }) {
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const programs = {
         scene: createProgram(gl, glsl.sceneVS, glsl.sceneFS),
@@ -326,29 +348,22 @@ function start(gl, canvas, { onSelect, onHover, onLost }) {
     let [ratio, level, slow, frames] = [1, 0, 0, 0];
     let stopped = false;
 
-    // Bâtiment touché en premier par un rayon
-    function pick(ray) {
-        if (!city || !ray) return null;
-        let [best, found] = [Infinity, null];
-        for (const p of city.plots) {
-            const [lo, hi] = [
-                [p.x, p.y, 0],
-                [p.x + p.s, p.y + p.s, p.h]
-            ];
-            let [near, far] = [0, Infinity];
-            for (let i = 0; i < 3; i++) {
-                const [a, b] = [(lo[i] - ray.eye[i]) / ray.dir[i], (hi[i] - ray.eye[i]) / ray.dir[i]];
-                near = Math.max(near, Math.min(a, b));
-                far = Math.min(far, Math.max(a, b));
-            }
-            if (near < far && near < best) [best, found] = [near, p.id];
-        }
-        return found;
+    const people = createPeople();
+    let ground = null; // où l'on peut marcher
+
+    const pick = (ray) => (city && ray ? firstHit(city.plots, ray) : null);
+    // En promenade, un clic mène à cet endroit
+    function walkTo(id, { eye, dir }) {
+        const p = id && city.plots.find((q) => q.id === id);
+        if (p) return people.goTo(ground, [p.x + p.s / 2, p.y + p.s + 0.1]);
+        if (dir[2] < -1e-3)
+            people.goTo(ground, [eye[0] - (dir[0] * eye[2]) / dir[2], eye[1] - (dir[1] * eye[2]) / dir[2]]);
     }
     const camera = createCamera(canvas, {
         calm,
         onClick: (ray) => {
             const id = pick(ray);
+            if (people.me) walkTo(id, ray);
             if (id) onSelect(id);
         },
         onHover: (ray, x, y) => {
@@ -399,6 +414,8 @@ function start(gl, canvas, { onSelect, onHover, onLost }) {
             }
         };
         traffic = createTraffic(data, center, radius);
+        ground = createGround(data, built.plots);
+        people.settle(ground);
         const edge = data.shoreline(data.rows, 0.9).map(([x, y]) => [x, y, SEA]);
         const tops = built.plots.map((p) => [p.x + p.s / 2, p.y + p.s / 2, p.h + 0.4]);
         camera.setLimits({ center, radius, points: [...edge, ...tops] });
@@ -459,7 +476,7 @@ function start(gl, canvas, { onSelect, onHover, onLost }) {
         setUniforms(gl, program, { ...common, uCut: 1e3, uGhost: 0, uGrow: common.uGrow });
         city.solid.draw();
         const still = { ...common, uGrow: [0, 0, 1], uCut: 1e3, uGhost: 0 };
-        setUniforms(gl, program, still);
+        setUniforms(gl, program, { ...still, uSnow: 0 }); // pas de neige sur ce qui bouge
         for (const g of Object.values(moving)) g.draw();
         if (!city.site) return;
         setUniforms(gl, program, { ...still, uCut: city.siteInfo.cut });
@@ -587,7 +604,7 @@ function start(gl, canvas, { onSelect, onHover, onLost }) {
         lastCall = now;
         const ms = now - last;
         // Vue au repos : inutile d'occuper toute la carte graphique d'un écran rapide
-        if (camera.idle && !bursts.length && ms < IDLE_FRAME) return;
+        if (camera.idle && !people.me && !bursts.length && ms < IDLE_FRAME) return;
         last = now;
         if (!city || gl.isContextLost() || !canvas.clientWidth) return;
         const dt = Math.min(0.1, ms / 1000);
@@ -600,7 +617,13 @@ function start(gl, canvas, { onSelect, onHover, onLost }) {
         night += Math.max(-step, Math.min(step, nightGoal - night));
 
         const time = calm ? 20 : clock;
+        const walkers = people.update(ground, camera.goal.yaw, dt);
+        if (people.me) {
+            const { x, y } = people.me;
+            camera.follow(x, y, ground.height(x, y) + 0.15);
+        }
         const { eye, proj, matrix } = camera.update(dt, time);
+        onPeople?.(walkers.heads.map(({ id, at }) => ({ id, ...camera.project(at, matrix) })));
         const { beams, ...items } = traffic(time);
         // Un nuage qui passerait devant la vue s'efface
         const reach = Math.hypot(eye[0] - city.center[0], eye[1] - city.center[1], eye[2]);
@@ -608,7 +631,7 @@ function start(gl, canvas, { onSelect, onHover, onLost }) {
             const near = Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z) / reach;
             return [x, y, z, scale * Math.min(1, Math.max(0, (near - 0.85) * 5)), ...rest];
         });
-        for (const [name, list] of Object.entries(items)) moving[name].place(list);
+        for (const [name, list] of Object.entries({ ...items, ...walkers.items })) moving[name].place(list);
         const { crane } = city;
         moving.crane.place(
             crane ? [[crane.x, crane.y, crane.z, 1, 0.9 + Math.sin(time * 0.17) * 0.8, 0, 0, 1, "#ffffff"]] : []
@@ -637,6 +660,8 @@ function start(gl, canvas, { onSelect, onHover, onLost }) {
         const common = {
             ...{ uView: matrix, uTime: time, uNight: night, uEye: eye, uInverse: invert(matrix), ...sun },
             ...{ uShadow: shadowMap, uShadowMat: shadowMatrix, uLamps: city.lamps, uArea: city.area },
+            // Les murs entre la vue et le promeneur s'effacent autour de lui
+            uPeek: people.me ? [people.me.x, people.me.y, 0.25, 1] : [0, 0, 0, 0],
             uGrow: [cx, cy, calm ? 1 : Math.min(1, (clock - born) / 2.6)],
             uFlash: [...flash, 1],
             uSnow: city.snow,
@@ -657,13 +682,30 @@ function start(gl, canvas, { onSelect, onHover, onLost }) {
         get touched() {
             return camera.touched;
         },
+        stroll: {
+            // Commence devant ce bâtiment, ou au milieu de la ville
+            start(id, style) {
+                const p = city?.plots.find((q) => q.id === id);
+                people.enter(ground.nearest(...(p ? [p.x + p.s / 2, p.y + p.s + 0.1] : [3.5, 1.5])), style);
+            },
+            stop() {
+                people.leave();
+                camera.unfollow();
+            },
+            // Position à envoyer aux autres
+            where: () => people.me && { x: people.me.x, y: people.me.y, dir: people.me.dir },
+            steer: people.steer,
+            dress: people.dress,
+            setOthers: people.setOthers
+        },
         randomPlot: () => city?.plots[Math.floor(Math.random() * city.plots.length)]?.id,
         // 0 : plein jour, 0.5 : soleil couchant, 1 : nuit
         setNight: (value) => (nightGoal = value),
         select(id, move) {
             selected = id;
             const p = city?.plots.find((q) => q.id === id);
-            if (p && move) camera.focus(p.x + p.s / 2, p.y + p.s / 2, p.h);
+            if (p && move && people.me) people.goTo(ground, [p.x + p.s / 2, p.y + p.s + 0.1]);
+            else if (p && move) camera.focus(p.x + p.s / 2, p.y + p.s / 2, p.h);
         }
     };
 }
