@@ -32,6 +32,7 @@ const { LeagueRepo, migrateLeague } = require("./db/league");
 const { CollectionRepo, migrateCollection } = require("./db/collection");
 const { CardMarketRepo, migrateCardMarket } = require("./db/cardMarket");
 const { EnigmaRepo, migrateEnigma } = require("./db/enigma");
+const { AbyssRepo, migrateAbyss } = require("./db/abyss");
 const { AvatarRepo, migrateAvatar } = require("./db/avatar");
 
 // Colonnes de la table users : ajoutées automatiquement si elles manquent
@@ -145,6 +146,7 @@ function migrate(db) {
     migrateCollection(db);
     migrateCardMarket(db);
     migrateEnigma(db);
+    migrateAbyss(db);
     migrateAvatar(db);
 
     db.exec(`
@@ -222,6 +224,7 @@ class Economy {
         this.collection = new CollectionRepo(this.db, this);
         this.cardMarket = new CardMarketRepo(this.db, this, this.collection);
         this.enigma = new EnigmaRepo(this.db, this.collection);
+        this.abyss = new AbyssRepo(this.db, this.collection);
         this.avatar = new AvatarRepo(this.db, this);
     }
 

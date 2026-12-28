@@ -732,6 +732,24 @@ const TITLES = [
         value: (c) => c.enigmaDone
     },
     {
+        id: "souffleabime",
+        name: "Souffle de l'Abîme",
+        rarity: "mythique",
+        category: "enigme",
+        hint: "Sortir de l'Abîme avant tout le monde",
+        goal: 1,
+        value: (c) => c.abyssFirst
+    },
+    {
+        id: "remonte",
+        name: "Remonté du Noir",
+        rarity: "legendaire",
+        category: "enigme",
+        hint: "Sortir de l'Abîme",
+        goal: 1,
+        value: (c) => c.abyssDone
+    },
+    {
         id: "gardienminuit",
         name: "Gardien de minuit",
         rarity: "legendaire",
@@ -808,6 +826,7 @@ function titleContext(economy, userId) {
         newYearGifts: economy.newYear.bestGifts(userId),
         ...economy.newYear.titleStats(userId),
         ...economy.enigma.titleStats(userId),
+        ...economy.abyss.titleStats(userId),
         donated: user.donated,
         giftStreak: economy.cityGoals.streak(userId).best,
         architect: economy.monument.architectCount(userId),

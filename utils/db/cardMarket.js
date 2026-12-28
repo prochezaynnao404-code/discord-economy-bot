@@ -1,4 +1,4 @@
-const { UNIQUE_CARD, rarityOf } = require("../collection");
+const { isUnique, rarityOf } = require("../collection");
 
 /*
 Marché aux cartes : la carte mise en vente quitte l'album de son propriétaire,
@@ -44,7 +44,7 @@ class CardMarketRepo {
     sell(sellerId, card, price, now = Date.now()) {
         const { MIN_PRICE, MAX_PRICE, MAX_LISTINGS } = MARKET;
         if (!Number.isInteger(price) || price < MIN_PRICE || price > MAX_PRICE) return { status: "price" };
-        if (card === UNIQUE_CARD) return { status: "unique" };
+        if (isUnique(card)) return { status: "unique" };
         return this.db.transaction(() => {
             if (this.countOf(sellerId) >= MAX_LISTINGS) return { status: "full" };
             if (!rarityOf(card) || !this.collection.remove(sellerId, card)) return { status: "card" };

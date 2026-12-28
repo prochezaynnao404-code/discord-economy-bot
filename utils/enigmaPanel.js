@@ -9,6 +9,7 @@ const { UNIQUE_CARD, cardOf } = require("./collection");
 const { syncTitles, newTitlesText } = require("./titles");
 const { MAX_TRIES } = require("./db/enigma");
 const { canPost, getEventChannel } = require("./randomEvents");
+const { getRules } = require("./abyss");
 
 /*
 ==================================================
@@ -46,7 +47,10 @@ function enigmaView(economy, userId, { now = Date.now(), pack = loadPack() } = {
     const player = economy.enigma.join(userId, now);
     const stage = stageOf(economy, player.stage, pack);
     const found = stage.found?.length ? `\n\n-# Mots trouvés : ${stage.found.join(" · ")}` : "";
-    const embed = dark(stage.text + hintsText(stage, economy.enigma.opened(player.stage).openedAt, now) + found);
+    // La deuxième énigme, pour ceux qui ont fini celle-ci
+    const below = player.finishedAt && getRules() ? "\n\n-# Sous la dernière porte, il y a un trou. /abime" : "";
+    const hints = hintsText(stage, economy.enigma.opened(player.stage).openedAt, now);
+    const embed = dark(stage.text + hints + found + below);
     if (!player.finishedAt) {
         embed.setFooter({ text: `Porte ${player.stage} sur ${pack.locks.length} · réponds avec /enigme reponse:` });
     }

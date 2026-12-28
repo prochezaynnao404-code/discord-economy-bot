@@ -7,7 +7,7 @@ const {
     PACKS,
     RARITIES,
     SHINY_DUST,
-    UNIQUE_CARD,
+    isUnique,
     baseOf,
     cardOf,
     drawPack,
@@ -246,7 +246,7 @@ class CollectionRepo {
     // { status: "ok" | "same" | "unique" | "mine" | "theirs" }
     swap(userId, otherId, mine, theirs) {
         if (userId === otherId || mine === theirs) return { status: "same" };
-        if ([mine, theirs].includes(UNIQUE_CARD)) return { status: "unique" };
+        if ([mine, theirs].some(isUnique)) return { status: "unique" };
         return this.db.transaction(() => {
             if (!this.cardsOf(userId).has(mine)) return { status: "mine" };
             if (!this.cardsOf(otherId).has(theirs)) return { status: "theirs" };

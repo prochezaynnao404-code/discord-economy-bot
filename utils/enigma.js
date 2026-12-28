@@ -76,4 +76,4 @@ function loadPack() {
     return pack;
 }
 
-module.exports = { normalizeAnswer, sealLock, tryLock, openLock, loadPack };
+module.exports = { normalizeAnswer, seal, unseal, sealLock, tryLock, openLock, loadPack };

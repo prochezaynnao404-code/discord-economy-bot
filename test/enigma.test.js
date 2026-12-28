@@ -45,7 +45,8 @@ test("serrure : plusieurs écritures acceptées, sinon fermée", async () => {
     for (const value of ["ETE", "été", "Saison"]) {
         assert.deepStrictEqual(openLock(lock, await tryLock(lock, value)), { text: "ok" });
     }
-    assert.ok(!JSON.stringify(lock).includes("ok"));
+    // Pas « ok » : deux lettres peuvent sortir par hasard dans du base64
+    assert.ok(!Buffer.from(lock.body, "base64").toString("latin1").includes('"text"'));
 });
 
 test("parcours : le premier a la carte unique et les deux titres, le second un seul", async () => {

@@ -33,8 +33,8 @@ const {
     MEMBER_CHANCE,
     PACKS,
     RARITIES,
-    UNIQUE_CARD,
     UNIQUE_FAMILIES,
+    isUnique,
     currentEvent,
     memberOf,
     rarityOf,
@@ -311,7 +311,7 @@ async function offerTrade(interaction) {
     const fail = (content) => interaction.reply({ content, flags: EPHEMERAL, allowedMentions: NO_PINGS });
     if (other.bot || other.id === user.id) return fail("❌ Choisis un autre joueur.");
     if (mine === theirs) return fail("❌ C'est la même carte des deux côtés.");
-    if ([mine, theirs].includes(UNIQUE_CARD)) return fail("❌ Cette carte ne s'échange pas.");
+    if ([mine, theirs].some(isUnique)) return fail("❌ Cette carte ne s'échange pas.");
     if (!collection.cardsOf(user.id).has(mine))
         return fail("❌ Tu n'as pas la carte que tu donnes : choisis-la dans la liste.");
     if (!collection.cardsOf(other.id).has(theirs)) {

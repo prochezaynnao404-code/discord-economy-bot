@@ -23,6 +23,7 @@ const { startCityNews } = require("./utils/cityNews");
 const { startTournaments } = require("./utils/tournament");
 const { startBoss } = require("./utils/boss");
 const { remember, startEnigma, whisper } = require("./utils/enigmaPanel");
+const abyss = require("./utils/abyssPanel");
 const { applyBonus } = require("./utils/levels");
 const { announceLevelUp } = require("./utils/levelRender");
 const { setBrand } = require("./utils/theme");
@@ -197,6 +198,7 @@ startBoss(client, economy);
 // =========================
 
 startEnigma(client, economy);
+abyss.startAbyss(client, economy);
 
 // =========================
 // TEMPS VOCAL (une seule source de vérité)
@@ -389,8 +391,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
     try {
         const last = remember(interaction);
+        const noted = abyss.before(interaction);
         await command.execute(interaction);
         whisper(interaction, last).catch((err) => console.error("❌ Énigme (murmure) :", err.message));
+        abyss.after(interaction, noted).catch((err) => console.error("❌ Abîme (murmure) :", err.message));
     } catch (error) {
         console.error(`❌ Erreur /${interaction.commandName} :`, error);
         const payload = { content: "❌ Une erreur est survenue.", flags: EPHEMERAL };

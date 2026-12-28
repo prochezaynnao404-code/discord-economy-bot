@@ -118,14 +118,21 @@ const EVENT_FAMILIES = {
         ]
     }
 };
-// Un seul exemplaire dans tout le jeu, pour le premier qui résout /enigme
+// Un seul exemplaire dans tout le jeu, pour le premier qui résout /enigme ou /abime
 const UNIQUE_CARD = "clef";
+const UNIQUE_CARDS_BY_RIDDLE = { enigme: UNIQUE_CARD, abime: "abime" };
 const UNIQUE_FAMILIES = {
     enigme: {
         name: "L'Énigme",
         emoji: "🗝️",
         colors: ["#d8d0ff", "#8f7bff"],
         cards: [[UNIQUE_CARD, "La Clef", "🗝️", "Il n'en existe qu'une. Elle a choisi."]]
+    },
+    abime: {
+        name: "L'Abîme",
+        emoji: "🕳️",
+        colors: ["#3a3550", "#0b0a12"],
+        cards: [["abime", "L'Abîme", "🕳️", "Tu l'as regardé. Il a cligné le premier."]]
     }
 };
 const ALL_FAMILIES = { ...FAMILIES, ...EVENT_FAMILIES, ...UNIQUE_FAMILIES };
@@ -140,10 +147,9 @@ const EVENT_CARDS = Object.entries(EVENT_FAMILIES).flatMap(([family, { cards, ed
     cards.map(([id, name, emoji, text]) => ({ id, name, emoji, text, family, edition, rarity: "evenement" }))
 );
 
-const UNIQUE_CARDS = UNIQUE_FAMILIES.enigme.cards.map(([id, name, emoji, text]) => ({
-    ...{ id, name, emoji, text },
-    ...{ family: "enigme", rarity: "unique" }
-}));
+const UNIQUE_CARDS = Object.entries(UNIQUE_FAMILIES).flatMap(([family, { cards }]) =>
+    cards.map(([id, name, emoji, text]) => ({ id, name, emoji, text, family, rarity: "unique" }))
+);
 
 /* ---------- Versions brillantes ---------- */
 
@@ -208,6 +214,9 @@ const memberOf = (cardId) => (cardId.startsWith(MEMBER_PREFIX) ? cardId.slice(ME
 // Rareté d'une carte ; null si elle n'existe pas
 const rarityOf = (cardId) => (memberOf(cardId) ? "membre" : (cardOf(cardId)?.rarity ?? null));
 
+// Elle reste avec son propriétaire : ni vente, ni échange
+const isUnique = (cardId) => rarityOf(cardId) === "unique";
+
 function drawRarity(odds, roll) {
     let left = roll;
     const list = Object.entries(odds);
@@ -265,6 +274,8 @@ module.exports = {
     UNIQUE_FAMILIES,
     UNIQUE_CARD,
     UNIQUE_CARDS,
+    UNIQUE_CARDS_BY_RIDDLE,
+    isUnique,
     EVENT_CHANCE,
     ALL_FAMILIES,
     SHINY_DUST,
