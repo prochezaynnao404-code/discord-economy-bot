@@ -1,6 +1,6 @@
 const { ABYSS_CARD } = require("../collection");
 
-const MAX_TRIES = 3; // par heure
+const MAX_TRIES = 10; // par heure
 const HOUR = 60 * 60 * 1000;
 
 function migrateAbyss(db) {
@@ -54,7 +54,7 @@ class AbyssRepo {
         );
     }
 
-    // Porte suivante, avec ses trois essais. { status: "ok", first, finished } | { status: "late" } (déjà passée)
+    // Porte suivante, avec tous ses essais. { status: "ok", first, finished } | { status: "late" } (déjà passée)
     advance(userId, from, { last = false, now = Date.now() } = {}) {
         return this.db.transaction(() => {
             const first = last && !this.winner();

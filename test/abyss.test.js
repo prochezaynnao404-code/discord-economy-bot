@@ -151,10 +151,10 @@ test("abîme : les autres commandes parlent, et les notes s'effacent à la porte
     eco.close();
 });
 
-test("abîme : une bonne réponse rend les trois essais", () => {
+test("abîme : une bonne réponse rend tous les essais", () => {
     const eco = new Economy(":memory:");
     eco.abyss.join("a");
-    for (let i = 0; i < 3; i++) assert.ok(eco.abyss.useTry("a", 0));
+    for (let i = 0; i < MAX_TRIES; i++) assert.ok(eco.abyss.useTry("a", 0));
     assert.ok(!eco.abyss.useTry("a", 0));
     eco.abyss.advance("a", 1, { now: 0 });
     assert.ok(eco.abyss.useTry("a", 0));
