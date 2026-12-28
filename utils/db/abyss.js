@@ -1,4 +1,4 @@
-const { UNIQUE_CARDS_BY_RIDDLE } = require("../collection");
+const { ABYSS_CARD } = require("../collection");
 
 const MAX_TRIES = 3; // par heure
 const HOUR = 60 * 60 * 1000;
@@ -65,7 +65,7 @@ class AbyssRepo {
                 )
                 .run(now, last ? now : null, userId, from);
             if (!changes) return { status: "late" };
-            if (first) this.collection.grant(userId, UNIQUE_CARDS_BY_RIDDLE.abime);
+            if (first) this.collection.grant(userId, ABYSS_CARD);
             return { status: "ok", first, finished: last };
         })();
     }

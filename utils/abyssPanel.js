@@ -4,13 +4,13 @@ const { EmbedBuilder } = require("./theme");
 const { EPHEMERAL } = require("./helpers");
 const { getRules } = require("./abyss");
 const { cardGif } = require("./cardAnimation");
-const { UNIQUE_CARDS_BY_RIDDLE, cardOf } = require("./collection");
+const { ABYSS_CARD, cardOf } = require("./collection");
 const { syncTitles, newTitlesText } = require("./titles");
 const { MAX_TRIES } = require("./db/abyss");
 
 /*
 ==================================================
-/abime : la partie publique de la deuxième énigme
+/abime : la partie publique de l'énigme
 Les portes elles-mêmes sont dans le paquet chiffré (voir abyss.js). Règles :
 - doors : nombre de portes ; ending : texte de fin
 - view(ctx) -> { text, files?, components? } ; hints(ctx) -> [indices]
@@ -35,15 +35,8 @@ function contextOf(economy, userId, now = Date.now()) {
     return { ...{ economy, userId, now, setVars }, stage: player.stage, vars: player.vars, player };
 }
 
-function closedText(economy, userId, rules) {
-    if (!rules) return "Il n'y a rien ici. Pas encore.";
-    if (!economy.enigma.get(userId)?.finishedAt) return "Il te manque une clef.\n-# /enigme";
-    return null;
-}
-
 async function abyssView(economy, userId, { now = Date.now(), rules = getRules() } = {}) {
-    const closed = closedText(economy, userId, rules);
-    if (closed) return { embeds: [dark(closed)] };
+    if (!rules) return { embeds: [dark("Il n'y a rien ici. Pas encore.")] };
     economy.abyss.join(userId, now);
     const ctx = contextOf(economy, userId, now);
     if (ctx.player.finishedAt) return { embeds: [dark(rules.ending)] };
@@ -66,9 +59,7 @@ async function answer(interaction, value, { rules = getRules(), now = Date.now()
     const { client, user } = interaction;
     const { economy } = client;
     await interaction.deferReply({ flags: EPHEMERAL });
-    if (closedText(economy, user.id, rules)) {
-        return interaction.editReply(await abyssView(economy, user.id, { rules, now }));
-    }
+    if (!rules) return interaction.editReply(await abyssView(economy, user.id, { rules, now }));
     economy.abyss.join(user.id, now);
     const ctx = contextOf(economy, user.id, now);
     if (ctx.player.finishedAt) return interaction.editReply("🕳️ Tu en es déjà sorti.");
@@ -92,7 +83,7 @@ async function celebrate(interaction, first) {
     const text = first
         ? `🕳️ **Quelqu'un est remonté de l'Abîme.** ${user} est la première personne à en sortir, et reçoit une carte qui n'existe qu'en un seul exemplaire !`
         : `🕳️ ${user} est sorti de l'Abîme !`;
-    const gif = first && (await cardGif(cardOf(UNIQUE_CARDS_BY_RIDDLE.abime)).catch(() => null));
+    const gif = first && (await cardGif(cardOf(ABYSS_CARD)).catch(() => null));
     const files = gif ? [new AttachmentBuilder(gif, { name: "carte.gif" })] : [];
     await interaction.followUp({ content: titles ? `${text}\n${titles}` : text, files, allowedMentions: NO_PINGS });
 }

@@ -5,7 +5,7 @@ const { Economy } = require("../utils/db");
 const { newKey, openPack, parseKey, sealPack } = require("../utils/abyss");
 const { abyssView, after, answer, before, contextOf } = require("../utils/abyssPanel");
 const { MAX_TRIES } = require("../utils/db/abyss");
-const { UNIQUE_CARDS_BY_RIDDLE } = require("../utils/collection");
+const { ABYSS_CARD } = require("../utils/collection");
 const { syncTitles } = require("../utils/titles");
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -15,7 +15,7 @@ const T0 = 1000 * DAY;
 // Fausse énigme de deux portes, sans rapport avec la vraie
 const MAIN = `
 const { say } = require("#aide");
-const { normalizeAnswer } = require("./enigma");
+const { normalizeAnswer } = require("./seal");
 module.exports = (config) => ({
     doors: 2,
     ending: "fin",
@@ -42,14 +42,7 @@ const PACK = {
 const KEY = newKey();
 const rules = openPack(KEY, sealPack(KEY, PACK));
 
-function setup(...finished) {
-    const eco = new Economy(":memory:");
-    for (const id of finished) {
-        eco.enigma.join(id);
-        eco.db.prepare("UPDATE enigma_players SET finishedAt = 1 WHERE userId = ?").run(id);
-    }
-    return eco;
-}
+const setup = () => new Economy(":memory:");
 
 function visitor(economy, id, extra = {}) {
     const sent = [];
@@ -71,20 +64,19 @@ test("abîme : le paquet ne s'ouvre qu'avec sa clé et ne montre rien", () => {
     assert.deepStrictEqual(parseKey(` ${KEY.toString("base64url")}\n`), KEY);
 });
 
-test("abîme : fermé sans la clé, ou sans avoir fini la première énigme", async () => {
-    const eco = setup("a");
+test("abîme : fermé sans la clé, ouvert à tous avec", async () => {
+    const eco = setup();
     assert.match(textOf(await abyssView(eco, "a", { rules: null })), /rien ici/);
-    assert.match(textOf(await abyssView(eco, "z", { rules })), /manque une clef/);
-    assert.strictEqual(eco.abyss.get("z"), undefined);
-    const me = visitor(eco, "z");
-    await answer(me, "un", { rules });
-    assert.match(textOf(me.sent[0]), /manque une clef/);
+    const me = visitor(eco, "a");
+    await answer(me, "un", { rules: null });
+    assert.match(textOf(me.sent[0]), /rien ici/);
+    assert.strictEqual(eco.abyss.get("a"), undefined);
     assert.match(textOf(await abyssView(eco, "a", { rules })), /porte 1/);
     eco.close();
 });
 
 test("abîme : le premier a la carte unique et deux titres, le suivant un seul", async () => {
-    const eco = setup("a", "b");
+    const eco = setup();
     for (const id of ["a", "b"]) {
         const me = visitor(eco, id);
         await answer(me, "piège", { rules, now: T0 });
@@ -96,7 +88,7 @@ test("abîme : le premier a la carte unique et deux titres, le suivant un seul",
         assert.strictEqual(textOf(await abyssView(eco, id, { rules })), "fin");
         syncTitles(eco, id);
     }
-    const card = UNIQUE_CARDS_BY_RIDDLE.abime;
+    const card = ABYSS_CARD;
     assert.strictEqual(eco.collection.cardsOf("a").get(card), 1);
     assert.ok(!eco.collection.cardsOf("b").has(card));
     assert.deepStrictEqual([eco.hasTitle("a", "souffleabime"), eco.hasTitle("a", "remonte")], [true, true]);
@@ -109,7 +101,7 @@ test("abîme : le premier a la carte unique et deux titres, le suivant un seul",
 });
 
 test("abîme : essais limités, et une seule porte pour deux réponses en même temps", async () => {
-    const eco = setup("a", "b");
+    const eco = setup();
     const me = visitor(eco, "a");
     for (let i = 0; i < MAX_TRIES; i++) await answer(me, "faux", { rules, now: T0 });
     assert.match(me.sent.at(-1), /ne répond pas/);
@@ -125,7 +117,7 @@ test("abîme : essais limités, et une seule porte pour deux réponses en même 
 });
 
 test("abîme : un indice tous les sept jours, comptés pour chaque joueur", async () => {
-    const eco = setup("a");
+    const eco = setup();
     eco.abyss.join("a", T0);
     const at = async (days) => textOf(await abyssView(eco, "a", { rules, now: T0 + days * DAY }));
     assert.doesNotMatch(await at(6), /indice/);
@@ -136,7 +128,7 @@ test("abîme : un indice tous les sept jours, comptés pour chaque joueur", asyn
 });
 
 test("abîme : les autres commandes parlent, et les notes s'effacent à la porte suivante", async () => {
-    const eco = setup("a");
+    const eco = setup();
     eco.abyss.join("a", T0);
     const run = async (id, commandName) => {
         const me = visitor(eco, id, { commandName });

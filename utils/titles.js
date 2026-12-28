@@ -720,7 +720,8 @@ const TITLES = [
         category: "enigme",
         hint: "Résoudre l'Énigme avant tout le monde",
         goal: 1,
-        value: (c) => c.enigmaFirst
+        value: () => 0,
+        retired: true
     },
     {
         id: "initie",
@@ -729,7 +730,8 @@ const TITLES = [
         category: "enigme",
         hint: "Résoudre l'Énigme",
         goal: 1,
-        value: (c) => c.enigmaDone
+        value: () => 0,
+        retired: true
     },
     {
         id: "souffleabime",
@@ -825,7 +827,6 @@ function titleContext(economy, userId) {
         toasts: economy.newYear.toastCount(userId),
         newYearGifts: economy.newYear.bestGifts(userId),
         ...economy.newYear.titleStats(userId),
-        ...economy.enigma.titleStats(userId),
         ...economy.abyss.titleStats(userId),
         donated: user.donated,
         giftStreak: economy.cityGoals.streak(userId).best,

@@ -4,11 +4,11 @@ const path = require("node:path");
 const { createRequire } = require("node:module");
 const vm = require("node:vm");
 
-const { seal, unseal } = require("./enigma");
+const { seal, unseal } = require("./seal");
 
 /*
 ==================================================
-L'ABÎME (deuxième énigme) : PAQUET CHIFFRÉ
+L'ABÎME : PAQUET CHIFFRÉ
 Le code du bot est public : les textes ET les mécanismes des portes sont donc
 dans data/abime.bin, chiffré avec la clé ABIME_KEY du .env de l'hébergeur.
 Contenu : { config, modules: { nom: source } }. Seul le propriétaire de la clé

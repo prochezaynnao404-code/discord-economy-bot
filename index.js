@@ -22,7 +22,6 @@ const { startCity } = require("./utils/cityPanel");
 const { startCityNews } = require("./utils/cityNews");
 const { startTournaments } = require("./utils/tournament");
 const { startBoss } = require("./utils/boss");
-const { remember, startEnigma, whisper } = require("./utils/enigmaPanel");
 const abyss = require("./utils/abyssPanel");
 const { applyBonus } = require("./utils/levels");
 const { announceLevelUp } = require("./utils/levelRender");
@@ -197,7 +196,6 @@ startBoss(client, economy);
 // L'ÉNIGME (message d'appel, dalle, murmures après les commandes)
 // =========================
 
-startEnigma(client, economy);
 abyss.startAbyss(client, economy);
 
 // =========================
@@ -390,10 +388,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (!command) return;
 
     try {
-        const last = remember(interaction);
         const noted = abyss.before(interaction);
         await command.execute(interaction);
-        whisper(interaction, last).catch((err) => console.error("❌ Énigme (murmure) :", err.message));
         abyss.after(interaction, noted).catch((err) => console.error("❌ Abîme (murmure) :", err.message));
     } catch (error) {
         console.error(`❌ Erreur /${interaction.commandName} :`, error);

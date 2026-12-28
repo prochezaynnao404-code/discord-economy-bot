@@ -118,21 +118,20 @@ const EVENT_FAMILIES = {
         ]
     }
 };
-// Un seul exemplaire dans tout le jeu, pour le premier qui résout /enigme ou /abime
-const UNIQUE_CARD = "clef";
-const UNIQUE_CARDS_BY_RIDDLE = { enigme: UNIQUE_CARD, abime: "abime" };
+// Un seul exemplaire dans tout le jeu. La Clef vient d'une ancienne énigme : elle ne se gagne plus
+const ABYSS_CARD = "abime"; // pour la première personne qui résout /abime
 const UNIQUE_FAMILIES = {
     enigme: {
         name: "L'Énigme",
         emoji: "🗝️",
         colors: ["#d8d0ff", "#8f7bff"],
-        cards: [[UNIQUE_CARD, "La Clef", "🗝️", "Il n'en existe qu'une. Elle a choisi."]]
+        cards: [["clef", "La Clef", "🗝️", "Il n'en existe qu'une. Elle a choisi."]]
     },
     abime: {
         name: "L'Abîme",
         emoji: "🕳️",
         colors: ["#3a3550", "#0b0a12"],
-        cards: [["abime", "L'Abîme", "🕳️", "Tu l'as regardé. Il a cligné le premier."]]
+        cards: [[ABYSS_CARD, "L'Abîme", "🕳️", "Tu l'as regardé. Il a cligné le premier."]]
     }
 };
 const ALL_FAMILIES = { ...FAMILIES, ...EVENT_FAMILIES, ...UNIQUE_FAMILIES };
@@ -272,9 +271,8 @@ module.exports = {
     EVENT_FAMILIES,
     EVENT_CARDS,
     UNIQUE_FAMILIES,
-    UNIQUE_CARD,
     UNIQUE_CARDS,
-    UNIQUE_CARDS_BY_RIDDLE,
+    ABYSS_CARD,
     isUnique,
     EVENT_CHANCE,
     ALL_FAMILIES,

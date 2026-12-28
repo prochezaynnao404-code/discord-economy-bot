@@ -31,7 +31,6 @@ const { AllianceRepo, migrateAlliance } = require("./db/alliance");
 const { LeagueRepo, migrateLeague } = require("./db/league");
 const { CollectionRepo, migrateCollection } = require("./db/collection");
 const { CardMarketRepo, migrateCardMarket } = require("./db/cardMarket");
-const { EnigmaRepo, migrateEnigma } = require("./db/enigma");
 const { AbyssRepo, migrateAbyss } = require("./db/abyss");
 const { AvatarRepo, migrateAvatar } = require("./db/avatar");
 
@@ -145,7 +144,6 @@ function migrate(db) {
     migrateLeague(db);
     migrateCollection(db);
     migrateCardMarket(db);
-    migrateEnigma(db);
     migrateAbyss(db);
     migrateAvatar(db);
 
@@ -223,7 +221,6 @@ class Economy {
         this.league = new LeagueRepo(this.db, this);
         this.collection = new CollectionRepo(this.db, this);
         this.cardMarket = new CardMarketRepo(this.db, this, this.collection);
-        this.enigma = new EnigmaRepo(this.db, this.collection);
         this.abyss = new AbyssRepo(this.db, this.collection);
         this.avatar = new AvatarRepo(this.db, this);
     }
