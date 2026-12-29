@@ -10,7 +10,7 @@ function idList(value) {
 const OWNER_ID = process.env.OWNER_ID || "1184567704133324891";
 
 // Admins du bot : mêmes commandes que le propriétaire (/give, /boost, /security…)
-const ADMIN_IDS = [...new Set([OWNER_ID, ...idList(process.env.ADMIN_IDS || "1058823504532869160")])];
+const ADMIN_IDS = [...new Set([OWNER_ID, ...idList(process.env.ADMIN_IDS)])];
 
 function isBotAdmin(userId) {
     return ADMIN_IDS.includes(userId);
