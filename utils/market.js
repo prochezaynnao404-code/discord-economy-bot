@@ -1,10 +1,10 @@
 /*
 ==================================================
 MARCHÉ ENTRE JOUEURS
-- On met en vente un titre de la boutique ou un objet de l'inventaire
+- On met en vente un titre de la boutique, un titre gagné aux enchères ou un objet de l'inventaire
 - L'objet est retiré au vendeur dès la mise en vente (rendu s'il retire l'annonce)
 - À l'achat, une taxe est détruite (anti-inflation), le reste va au vendeur
-- Les titres gagnés (succès) ne se vendent pas : seuls ceux de la boutique
+- Les titres gagnés par des exploits ne se vendent pas
 ==================================================
 */
 
@@ -18,8 +18,8 @@ const MARKET = {
     MAX_PRICE: 10_000_000_000
 };
 
-// Seuls les titres de la boutique s'échangent
-const isTradableTitle = (id) => TITLE_BY_ID[id]?.category === "boutique";
+// Titres de la boutique et lots uniques des enchères (Pharaon, Tsar…)
+const isTradableTitle = (id) => TITLE_BY_ID[id]?.category === "boutique" || !!TITLE_BY_ID[id]?.auction;
 
 function isTradable(kind, ref) {
     if (kind === "title") return isTradableTitle(ref);

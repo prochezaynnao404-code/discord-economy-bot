@@ -3,6 +3,8 @@ const assert = require("node:assert");
 
 const { Economy } = require("../utils/db");
 const { MARKET, marketTax } = require("../utils/market");
+const { LOTS } = require("../utils/auction");
+const { syncTitles } = require("../utils/titles");
 
 function fresh() {
     const eco = new Economy(":memory:");
@@ -15,7 +17,7 @@ test("marché : vendre un titre de la boutique, taxe détruite, le titre change 
     const eco = fresh();
     eco.unlockTitles("vendeur", ["baron", "pipelette"].filter(Boolean), 0);
     eco.equipTitle("vendeur", "baron");
-    // Seuls les titres de la boutique se vendent
+    // Un titre gagné par un exploit ne se vend pas
     assert.deepStrictEqual(
         eco.market.sellables("vendeur").map((s) => s.ref),
         ["baron"]
@@ -39,6 +41,26 @@ test("marché : vendre un titre de la boutique, taxe détruite, le titre change 
     assert.ok(eco.hasTitle("acheteur", "baron"));
     assert.strictEqual(eco.market.buy("acheteur", id).status, "gone");
     assert.strictEqual(eco.market.recentSales(1)[0].price, 500_000);
+});
+
+test("marché : un titre unique des enchères se revend et reste unique", () => {
+    const eco = fresh();
+    const lots = LOTS.filter((l) => l.kind === "title").map((l) => l.ref);
+    eco.unlockTitles("vendeur", [...lots, "adjuge", "collectionneur"], 0);
+    // Les 5 lots se vendent, pas les titres qui comptent les enchères gagnées
+    const refs = eco.market.sellables("vendeur").map((s) => s.ref);
+    assert.deepStrictEqual(refs.sort(), [...lots].sort());
+    assert.strictEqual(eco.market.createListing("vendeur", "title", "adjuge", 1000).status, "invalid");
+
+    eco.equipTitle("vendeur", "pharaon");
+    const { id } = eco.market.createListing("vendeur", "title", "pharaon", 500_000);
+    assert.strictEqual(eco.hasTitle("vendeur", "pharaon"), false);
+    assert.strictEqual(eco.getUser("vendeur").title, null);
+    assert.strictEqual(eco.market.buy("acheteur", id).status, "ok");
+    // La vérification des exploits ne le rend pas au vendeur
+    syncTitles(eco, "vendeur");
+    assert.strictEqual(eco.hasTitle("vendeur", "pharaon"), false);
+    assert.ok(eco.hasTitle("acheteur", "pharaon"));
 });
 
 test("marché : objets, retrait d'annonce, limites", () => {

@@ -81,7 +81,8 @@ function buildCollection(bars, target, user, unlocked, ctx, ownView) {
                     return `✅ ${titleLabel(t)}${equipped?.id === t.id ? " · _porté_" : ""}`;
                 }
                 if (t.price) return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — ${money(t.price)}`;
-                if (t.auction) return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — lot unique des \`/encheres\``;
+                if (t.auction)
+                    return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — lot unique des \`/encheres\`, parfois revendu sur \`/marche\``;
                 return `🔒 ${RARITIES[t.rarity].emoji} ${t.name} — ${t.hint}${ownView ? `\n└ ${progressText(t, ctx, bars)}` : ""}`;
             });
         if (lines.length) embed.addFields({ name: label, value: lines.join("\n"), inline: false });

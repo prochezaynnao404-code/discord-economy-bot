@@ -20,7 +20,7 @@ function parseObject(value) {
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("marche")
-        .setDescription("Le marché entre joueurs : titres de la boutique et objets")
+        .setDescription("Le marché entre joueurs : titres (boutique, enchères) et objets")
         .addSubcommand((s) =>
             s
                 .setName("voir")
@@ -137,7 +137,7 @@ module.exports = {
                         .setColor("Orange")
                         .setDescription(
                             mine.map(listingLine).join("\n") ||
-                                "_Aucune annonce. Mets un titre de la boutique ou un objet en vente avec `/marche vendre`._"
+                                "_Aucune annonce. Mets un titre (boutique, enchères) ou un objet en vente avec `/marche vendre`._"
                         )
                 ],
                 flags: EPHEMERAL,
@@ -151,7 +151,7 @@ module.exports = {
             const result = market.createListing(userId, kind, ref, price);
             const errors = {
                 invalid:
-                    "❌ Ça ne se vend pas : seuls les titres de la boutique et les objets de l'inventaire s'échangent.",
+                    "❌ Ça ne se vend pas : seuls les titres de la boutique ou des enchères et les objets de l'inventaire s'échangent.",
                 price: `❌ Prix entre ${money(MARKET.MIN_PRICE)} et ${money(MARKET.MAX_PRICE)}.`,
                 max: `❌ Tu as déjà ${MARKET.MAX_LISTINGS} annonces : retires-en une d'abord.`,
                 notowned: "❌ Tu ne possèdes pas (ou plus) cet objet."
